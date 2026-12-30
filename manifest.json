@@ -1,0 +1,18 @@
+{
+  "name": "Wordplay",
+  "description": "Turns every song into a live lyric edit. 11 animated styles that match the mood, words that act out their meaning, full screen.",
+  "preview": "media/card.webp",
+  "main": "dist/wordplay.js",
+  "readme": "README.md",
+  "tags": [
+    "lyrics",
+    "visualizer",
+    "animation"
+  ],
+  "authors": [
+    {
+      "name": "Dyckduckgo",
+      "url": "https://github.com/Dyckduckgo"
+    }
+  ]
+}

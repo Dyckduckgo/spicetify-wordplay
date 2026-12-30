@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Wordplay test bench (not Spotify)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; background: #000; color: #ddd; font: 14px system-ui, sans-serif; display: grid; grid-template: 1fr 72px / 260px 1fr; gap: 8px; padding: 8px; overflow: hidden; }
+  nav, .Root__main-view { background: #16161a; border-radius: 8px; overflow: hidden; min-width: 0; min-height: 0; }
+  nav { padding: 14px; } nav button { display: block; width: 100%; padding: 10px; margin: 4px 0; text-align: left; color: inherit; background: #222228; border: 0; border-radius: 6px; font: inherit; cursor: pointer; }
+  .page { padding: 28px; } footer { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+  footer button { color: inherit; background: none; border: 0; padding: 8px; cursor: pointer; font: inherit; } .main-genericButton-buttonActive { color: #7fe3a1 !important; }
+  .main-nowPlayingBar-right > div { display: flex; }
+</style>
+<nav aria-label="Songs"></nav>
+<div class="Root__main-view"><div class="page"><h1>Fake playlist page</h1><p>The player should cover this area.</p></div></div>
+<footer><span id="now"></span><span><button id="pp">Play / pause</button> <span id="time"></span></span><div class="main-nowPlayingBar-right"><div><button class="main-genericButton-button">Queue</button></div></div></footer>
+<script src="fake-spotify.js"></script>
+<script src="../dist/wordplay.js"></script>
+</html>

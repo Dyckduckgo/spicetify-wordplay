@@ -1,0 +1,212 @@
+import { prog, smooth } from "./math.ts";
+import { STYLES } from "../styles/index.ts";
+import { loudAt, pulseAt } from "./analysis.ts";
+import { type Palette, steer } from "./color.ts";
+import { sceneAt } from "./director.ts";
+import { loadFonts } from "./fonts.ts";
+import { Renderer } from "./renderer.ts";
+import type { Analysis, Edit, Intensity, Scene, Track } from "./types.ts";
+
+export interface Show {
+  track: Track;
+  edit: Edit;
+  analysis: Analysis;
+  palette: Palette;
+  intensity: Intensity;
+  /** Smooth out brightness jumps on the beat. */
+  steady: boolean;
+  /** Seconds to hold the lyrics back (or, below zero, bring them forward). */
+  delay: number;
+}
+export interface Clock {
+  /** Song position in seconds. */
+  now(): number;
+  playing(): boolean;
+}
+
+const CALM = matchMedia("(prefers-reduced-motion: reduce)");
+const MAX_PIXELS = 2560 * 1440;
+const MOTION: Record<Intensity, number> = { calm: 0.3, normal: 1, wild: 1.8 };
+
+/** A word like "blue" washes the picture in its colour until its phrase ends. */
+function tint(pal: Palette, scene: Scene, t: number, steady: boolean): Palette {
+  // With flashing reduced, colours drift instead of switching, and never go all the way.
+  const [into, back, most] = steady ? [2.4, 2.4, 0.5] : [0.35, 0.5, 1];
+  let out = pal;
+  for (const shot of scene.shots) {
+    if (shot.start > t || shot.end + back < t) continue;
+    for (const w of shot.words) {
+      if (w.hue === undefined || w.start > t) continue;
+      out = steer(out, w.hue, most * smooth(prog(t, w.start, into)) * (1 - smooth(prog(t, shot.end, back))));
+    }
+  }
+  return out;
+}
+
+/** Owns the canvas and the frame loop. When stopped it holds no graphics memory at all. */
+export class Stage {
+  readonly canvas = document.createElement("canvas");
+  private readonly host: HTMLElement;
+  private readonly clock: Clock;
+  private r: Renderer | null = null;
+  private show: Show | null = null;
+  private cover: TexImageSource | null = null;
+  private raf = 0;
+  private poll = 0;
+  private dead = false;
+  private lost = false;
+  private pos = 0;
+  private last = 0;
+  private quality = 1;
+  private slow = 0;
+  private fast = 0;
+  private dirty = true;
+  private readonly watch: ResizeObserver;
+  onError: (e: unknown) => void = () => {};
+
+  constructor(host: HTMLElement, clock: Clock) {
+    this.host = host;
+    this.clock = clock;
+    this.canvas.className = "wp-canvas";
+    host.prepend(this.canvas);
+    this.watch = new ResizeObserver(() => this.wake());
+    this.watch.observe(host);
+    this.canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      this.lost = true;
+      this.r = null;
+    });
+    this.canvas.addEventListener("webglcontextrestored", () => {
+      this.lost = false;
+      this.wake();
+    });
+    void loadFonts().then(() => {
+      if (this.dead) return;
+      this.pos = clock.now();
+      // Spotify only reports progress while playing, so check gently for seeks made on pause.
+      this.poll = window.setInterval(() => {
+        if (!this.raf && (clock.playing() || Math.abs(clock.now() - this.pos) > 0.05)) this.wake();
+      }, 250);
+      this.wake();
+    });
+  }
+
+  play(show: Show) {
+    this.show = show;
+    this.wake();
+  }
+  setCover(img: TexImageSource | null) {
+    this.cover = img;
+    this.r?.setCover(img);
+    this.wake();
+  }
+
+  wake() {
+    this.dirty = true;
+    if (!this.raf && !this.dead) {
+      this.last = 0;
+      this.raf = requestAnimationFrame(this.tick);
+    }
+  }
+
+  private readonly tick = (ms: number) => {
+    this.raf = 0;
+    if (this.dead || !this.show) return;
+    try {
+      const real = this.clock.now();
+      const playing = this.clock.playing();
+      const dt = this.last ? Math.min(0.1, (ms - this.last) / 1000) : 0;
+      const off = real - (this.pos + dt);
+      // Spotify's own clock ticks unevenly. Follow it softly, and jump only on a real seek.
+      if (!playing || !this.last || Math.abs(off) > 0.18) this.pos = real;
+      else this.pos += dt + off * 0.08;
+      if (this.last) this.tune((ms - this.last) / 1000);
+      this.last = ms;
+      this.draw(this.pos);
+      if (playing || this.dirty) {
+        this.dirty = false;
+        this.raf = requestAnimationFrame(this.tick);
+      }
+    } catch (e) {
+      this.dispose();
+      this.onError(e);
+    }
+  };
+
+  /** Lowers the resolution if this computer cannot keep up, and raises it again if it can. */
+  private tune(dt: number) {
+    if (dt > 0.25) return;
+    this.slow = dt > 0.024 ? this.slow + 1 : Math.max(0, this.slow - 0.5);
+    this.fast = dt < 0.018 ? this.fast + 1 : 0;
+    if (this.slow > 45 && this.quality > 0.5) {
+      this.quality = Math.max(0.5, this.quality * 0.8);
+      this.slow = this.fast = 0;
+    } else if (this.fast > 1800 && this.quality < 1) {
+      this.quality = Math.min(1, this.quality * 1.12);
+      this.fast = 0;
+    }
+  }
+
+  draw(t: number) {
+    const s = this.show;
+    const box = this.host.getBoundingClientRect();
+    if (!s || this.lost || box.width < 8 || box.height < 8) return;
+    if (!this.r) {
+      if (this.canvas.isConnected === false) return;
+      this.r = new Renderer(this.canvas);
+      this.r.setCover(this.cover);
+    }
+    const r = this.r;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const k = Math.min(dpr, Math.sqrt(MAX_PIXELS / (box.width * box.height))) * this.quality;
+    r.resize(Math.max(2, Math.round(box.width * k)), Math.max(2, Math.round(box.height * k)));
+    r.begin();
+    r.flash = s.steady ? 0.15 : 1;
+    // Lyrics can be nudged; the beat always stays with the sound.
+    const at = t - s.delay;
+    const scene = sceneAt(s.edit, at);
+    STYLES[scene.style].draw({
+      r, scene,
+      t: at,
+      song: t,
+      edit: s.edit,
+      track: s.track,
+      pal: tint(s.palette, scene, at, s.steady),
+      analysis: s.analysis,
+      beat: pulseAt(s.analysis, t),
+      // Loudness jumps on every drum hit, so the steady setting follows its slow average instead.
+      loud: s.steady ? [-1.6, -0.8, 0, 0.8, 1.6].reduce((a, d) => a + loudAt(s.analysis, t + d) / 5, 0) : loudAt(s.analysis, t),
+      motion: MOTION[s.intensity] * (scene.energy === undefined ? 1 : 0.6 + 0.7 * scene.energy) * (CALM.matches ? 0.25 : 1),
+      steady: s.steady,
+    });
+    r.end();
+    this.warm(r, s.edit, at);
+  }
+
+  /** Prepares letters for the next few seconds a little at a time, so a new word never causes a stutter. */
+  private warm(r: Renderer, edit: Edit, t: number) {
+    const stop = performance.now() + 3;
+    for (const scene of edit.scenes) {
+      if (scene.end < t || scene.start > t + 5) continue;
+      for (const shot of scene.shots) {
+        if (shot.end < t || shot.start > t + 5) continue;
+        for (const _ of STYLES[scene.style].warm(r, shot)) if (performance.now() > stop) return;
+      }
+    }
+  }
+
+  get error() {
+    return this.r?.gl.getError() ?? 0;
+  }
+
+  dispose() {
+    if (this.dead) return;
+    this.dead = true;
+    cancelAnimationFrame(this.raf);
+    clearInterval(this.poll);
+    this.watch.disconnect();
+    this.r?.dispose();
+    this.r = null;
+    this.canvas.remove();
+  }
+}
