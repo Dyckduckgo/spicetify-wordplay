@@ -1,6 +1,6 @@
 {
   "name": "Wordplay",
-  "description": "Turns every song into a live lyric edit. 11 animated styles that match the mood, words that act out their meaning, full screen.",
+  "description": "Turns every song into a live lyric edit. It reads the lyrics and paints scenes that show what they mean, in 14 animated styles, full screen.",
   "preview": "media/card.webp",
   "main": "dist/wordplay.js",
   "readme": "README.md",

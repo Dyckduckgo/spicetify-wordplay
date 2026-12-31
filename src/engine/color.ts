@@ -108,6 +108,8 @@ export function fallbackPalette(seed: number, light = 0.4, vivid = 0.8): Palette
   const h1 = Math.floor(rand(seed, 3) * 360);
   return { h1, h2: (h1 + 130 + rand(seed, 4) * 100) % 360, vivid, light };
 }
+/** The hue `k` of the way from one to another, the short way round. */
+export const toward = (from: number, to: number, k: number) => (((turn(from, to, k) % 360) + 360) % 360);
 const turn = (from: number, to: number, k: number) => from + ((((to - from) % 360) + 540) % 360 - 180) * k;
 /** Moves a palette towards a hue, by `k` from 0 to 1. The second colour follows at a distance. */
 export function steer(p: Palette, hue: number, k: number, second = hue + 150): Palette {

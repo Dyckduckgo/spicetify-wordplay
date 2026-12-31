@@ -2,6 +2,7 @@ import type { IconName } from "../generated/icons.ts";
 import type { RGBA } from "./color.ts";
 import { ATLAS, type FontId, type Glyph, GlyphAtlas, REACH, type Run } from "./glyphs.ts";
 import { Xf } from "./math.ts";
+import { PROP_VS, type PropId, propSource } from "./props.ts";
 import { type BackgroundId, BG_VS, COVER_FS, COVER_VS, GLYPH_FS, GLYPH_VS, SOLID_FS, SOLID_VS, backgroundSource } from "./shaders.ts";
 
 const FLOATS = 29;
@@ -9,6 +10,27 @@ const MAX = 6000;
 const MAX_SOLID = 24000;
 /** Camera distance. The z=0 plane is exactly 2 units tall. */
 export const DIST = 3.2;
+
+export interface PropLook {
+  t: number;
+  /** Seconds since it came on. */
+  age: number;
+  beat: number;
+  loud?: number;
+  seed: number;
+  /** Which of the prop's versions, such as walking or dancing. */
+  mode?: number;
+  alpha?: number;
+  /** 0..1: how far it has crumbled away. */
+  gone?: number;
+  /** Direction towards the light. */
+  lit: readonly [number, number];
+  /** The colour of far-off shapes against this sky. */
+  sil: RGBA;
+  steady?: boolean;
+}
+
+const SPECK = [[0, 1.2], [-1, 0], [1, 0], [1, 0], [-1, 0], [0, -1.2]] as const;
 
 export interface Pose {
   x?: number;
@@ -84,7 +106,7 @@ export class Renderer {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    const gl = canvas.getContext("webgl2", { alpha: false, antialias: true, powerPreference: "high-performance" });
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "high-performance" });
     if (!gl) throw new Error("WebGL2 is not available");
     this.gl = gl;
     this.glyphs = new GlyphAtlas(gl);
@@ -163,8 +185,14 @@ export class Renderer {
     gl.clear(gl.COLOR_BUFFER_BIT);
     draw();
     this.flush();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.out);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  /** One triangle strip over the whole target, with whatever program is active. */
+  fullscreen() {
+    this.gl.bindVertexArray(this.bgVao);
+    this.gl.drawArrays(this.gl.TRIANGLE_STRIP, 0, 4);
   }
 
   /** While on, everything drawn adds light instead of covering what is behind it. */
@@ -173,19 +201,33 @@ export class Renderer {
     this.gl.blendFunc(this.gl.ONE, on ? this.gl.ONE : this.gl.ONE_MINUS_SRC_ALPHA);
   }
 
+  compile(vs: string, fs: string): WebGLProgram {
+    return this.program(vs, fs, []).p;
+  }
   private program(vs: string, fs: string, names: string[]): Program {
+    return this.locate(this.start(vs, fs)(), names);
+  }
+  private locate(p: WebGLProgram, names: string[]): Program {
+    return { p, u: Object.fromEntries(names.map((n) => [n, this.gl.getUniformLocation(p, n)])) };
+  }
+  /** Hands the work to the driver, which may do it in the background. The returned function waits for the result. */
+  private start(vs: string, fs: string): () => WebGLProgram {
     const gl = this.gl;
     const p = gl.createProgram()!;
-    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
+    const parts = ([[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const).map(([type, src]) => {
       const s = gl.createShader(type)!;
       gl.shaderSource(s, src);
       gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(`Shader: ${gl.getShaderInfoLog(s)}`);
       gl.attachShader(p, s);
-      gl.deleteShader(s);
-    }
+      return s;
+    });
+    gl.bindAttribLocation(p, 0, "corner");
     gl.linkProgram(p);
-    return { p, u: Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, n)])) };
+    return () => {
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`Shader: ${parts.map((s) => gl.getShaderInfoLog(s)).join(" ")} ${gl.getProgramInfoLog(p)}`);
+      for (const s of parts) gl.deleteShader(s);
+      return p;
+    };
   }
 
   setCover(img: TexImageSource | null) {
@@ -210,8 +252,17 @@ export class Renderer {
     this.aspect = w / h;
   }
 
-  begin() {
+  /** Where drawing goes. The mask layer borrows it for a moment and hands it back. */
+  private out: WebGLFramebuffer | null = null;
+  /** Called once per frame, before any scene, because clearing the letters mid-frame would break words. */
+  frame() {
     if (this.glyphs.full) this.glyphs.reset();
+  }
+  begin(out: WebGLFramebuffer | null = null) {
+    this.out = out;
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, out);
+    this.gl.enable(this.gl.BLEND);
+    this.gl.blendFunc(this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
     this.count = this.solidCount = 0;
     this.view = Xf.id;
     this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -225,12 +276,58 @@ export class Renderer {
     this.view = v;
   }
 
-  background(id: BackgroundId, c: [RGBA, RGBA, RGBA, RGBA], o: { t: number; beat: number; loud: number; seed: number }) {
+  /** Starts building a background without waiting for it, so its first use does not stutter. */
+  prepare(id: BackgroundId) {
+    if (this.bgs.has(id) || this.building.has(id)) return;
+    this.building.set(id, this.start(BG_VS, backgroundSource(id)));
+  }
+  private readonly building = new Map<BackgroundId | PropId, () => WebGLProgram>();
+  private readonly props = new Map<PropId, Program>();
+  prepareProp(id: PropId) {
+    if (this.props.has(id) || this.building.has(id)) return;
+    this.building.set(id, this.start(PROP_VS, propSource(id)));
+  }
+
+  /** Draws one thing of story mode. `box` is its x, y, width and height around the origin of `xf`. */
+  prop(id: PropId, xf: Xf, box: readonly [number, number, number, number], c: readonly RGBA[], o: PropLook) {
+    if (o.alpha !== undefined && o.alpha <= 0.004) return;
+    this.flush();
+    const gl = this.gl;
+    let b = this.props.get(id);
+    if (!b) {
+      this.prepareProp(id);
+      b = this.locate(this.building.get(id)!(), ["view", "at", "box", "dist", "aspect", "t", "age", "beat", "loud", "seed", "mode", "alpha", "gone", "calm", "lit", "sil", "c0", "c1", "c2", "c3"]);
+      this.building.delete(id);
+      this.props.set(id, b);
+    }
+    this.use(b);
+    const m = xf.m;
+    gl.uniformMatrix4fv(b.u.at!, false, [m[0]!, m[1]!, m[2]!, 0, m[3]!, m[4]!, m[5]!, 0, m[6]!, m[7]!, m[8]!, 0, m[9]!, m[10]!, m[11]!, 1]);
+    gl.uniform4f(b.u.box!, box[0], box[1], box[2], box[3]);
+    gl.uniform1f(b.u.t!, o.t);
+    gl.uniform1f(b.u.age!, o.age);
+    gl.uniform1f(b.u.beat!, o.beat * this.flash);
+    gl.uniform1f(b.u.loud!, o.loud ?? 0.5);
+    gl.uniform1f(b.u.seed!, (o.seed % 1000) / 10);
+    gl.uniform1f(b.u.mode!, o.mode ?? 0);
+    gl.uniform1f(b.u.alpha!, o.alpha ?? 1);
+    gl.uniform1f(b.u.gone!, o.gone ?? 0);
+    gl.uniform1f(b.u.calm!, o.steady ? 1 : 0);
+    const len = Math.hypot(o.lit[0], o.lit[1]) || 1;
+    gl.uniform2f(b.u.lit!, o.lit[0] / len, o.lit[1] / len);
+    gl.uniform3f(b.u.sil!, o.sil[0], o.sil[1], o.sil[2]);
+    c.forEach((k, i) => gl.uniform3f(b.u[`c${i}`]!, k[0], k[1], k[2]));
+    this.fullscreen();
+  }
+
+  background(id: BackgroundId, c: [RGBA, RGBA, RGBA, RGBA], o: { t: number; beat: number; loud: number; seed: number; cam?: readonly [number, number, number]; lamp?: boolean; steady?: boolean; side?: number; sun?: number }) {
     this.flush();
     const gl = this.gl;
     let b = this.bgs.get(id);
     if (!b) {
-      b = this.program(BG_VS, backgroundSource(id), ["t", "beat", "loud", "aspect", "seed", "hasCover", "c0", "c1", "c2", "c3", "cover", "mask"]);
+      this.prepare(id);
+      b = this.locate(this.building.get(id)!(), ["t", "beat", "loud", "aspect", "seed", "hasCover", "c0", "c1", "c2", "c3", "cover", "mask", "cam", "lamp", "calm", "side", "sunx"]);
+      this.building.delete(id);
       this.bgs.set(id, b);
     }
     gl.useProgram(b.p);
@@ -244,6 +341,12 @@ export class Renderer {
     gl.uniform1f(b.u.seed!, (o.seed % 1000) / 10);
     gl.uniform1f(b.u.hasCover!, this.hasCover ? 1 : 0);
     c.forEach((k, i) => gl.uniform3f(b.u[`c${i}`]!, k[0], k[1], k[2]));
+    const cam = o.cam ?? [0, 0, 0];
+    gl.uniform3f(b.u.cam!, cam[0], cam[1], cam[2]);
+    gl.uniform1f(b.u.lamp!, o.lamp === false ? 0 : 1);
+    gl.uniform1f(b.u.calm!, o.steady ? 1 : 0);
+    gl.uniform1f(b.u.side!, o.side ?? 1);
+    gl.uniform1f(b.u.sunx!, o.sun ?? 0);
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.bgVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -406,6 +509,38 @@ export class Renderer {
     }
     if (outline) this.quad(g, at, k, outline.color, outline.color, a, bx, by, 0, outline.width * REACH);
     this.quad(g, at, k, look.color, look.top ?? look.color, a, bx, by, (look.soft ?? 0) * REACH, (look.grow ?? 0) * REACH, (look.ring ?? 0) * REACH, (look.pix ?? 0) * g.adv);
+  }
+
+  /** A tiny diamond of light. Written straight into the buffer, because thousands are drawn per frame. */
+  speck(x: number, y: number, z: number, s: number, c: RGBA) {
+    if (this.count) this.flushGlyphs();
+    if (this.solidCount + 6 > MAX_SOLID) this.flushSolid();
+    const d = this.solid;
+    let i = this.solidCount * 7;
+    for (let k = 0; k < 6; k++) {
+      const e = SPECK[k]!;
+      d[i++] = x + e[0] * s;
+      d[i++] = y + e[1] * s;
+      d[i++] = z;
+      d[i++] = c[0];
+      d[i++] = c[1];
+      d[i++] = c[2];
+      d[i++] = c[3];
+    }
+    this.solidCount += 6;
+  }
+
+  /** A soft round light: full colour in the middle, nothing at the edge. */
+  glow(xf: Xf, r: number, color: RGBA) {
+    const pts: [number, number][] = [[0, 0]];
+    for (let i = 0; i <= 30; i++) pts.push([Math.cos((i / 30) * 6.2832) * r, Math.sin((i / 30) * 6.2832) * r]);
+    const edge: RGBA = [color[0], color[1], color[2], 0];
+    const mid: RGBA = [color[0], color[1], color[2], color[3] * 0.36];
+    const inner = pts.map(([x, y]) => [x * 0.42, y * 0.42] as const);
+    this.poly(inner, xf, color, mid);
+    const a = pts.map(([x, y]) => xf.point(x, y));
+    const b = inner.map(([x, y]) => xf.point(x, y));
+    for (let i = 1; i < a.length - 1; i++) for (const [p, c] of [[b[i]!, mid], [a[i]!, edge], [a[i + 1]!, edge], [b[i]!, mid], [a[i + 1]!, edge], [b[i + 1]!, mid]] as const) this.vert(p, c);
   }
 
   private vert(p: readonly number[], c: readonly number[]) {

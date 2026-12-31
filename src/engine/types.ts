@@ -1,5 +1,6 @@
 import type { IconName } from "../generated/icons.ts";
 import type { Act } from "./plan.ts";
+import type { Tableau } from "./reader.ts";
 
 /** What we know about the playing track. Times everywhere in the engine are seconds. */
 export interface Track {
@@ -55,7 +56,7 @@ export interface Analysis {
   acoustic?: number;
 }
 
-export const LYRIC_STYLES = ["blocks", "tower", "tunnel", "doodle", "cutout", "rain", "neon", "laser", "torn", "petals", "pixel"] as const;
+export const LYRIC_STYLES = ["blocks", "tower", "tunnel", "doodle", "cutout", "rain", "neon", "laser", "torn", "petals", "pixel", "story", "stardust", "comic"] as const;
 export type LyricStyle = (typeof LYRIC_STYLES)[number];
 /** "pulse" is the visualizer for songs and stretches without lyrics. */
 export type StyleId = LyricStyle | "pulse";
@@ -70,6 +71,8 @@ export interface Shot {
   index: number;
   /** 0..1, grows with each repeat of the chorus. */
   intensity: number;
+  /** How the line this belongs to is staged. */
+  tableau?: Tableau;
 }
 export interface Scene {
   style: StyleId;

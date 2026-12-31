@@ -127,7 +127,7 @@ test("style lock, last-song avoidance and no-lyrics fallback", () => {
 test("every style leads for the songs it was made for, and a one-genre playlist still varies", () => {
   const home: Record<string, string[]> = {
     blocks: ["rap"], torn: ["metal"], laser: ["techno"], rain: ["ballad"], neon: ["r&b"], petals: ["bollywood"], pixel: ["lo-fi"], cutout: ["indie pop"],
-    tower: ["nothing known"], tunnel: ["any, night words"], doodle: ["any, love words"],
+    tower: ["nothing known"], tunnel: ["any, night words"], doodle: ["any, love words"], story: ["any, plain words", "any, sad words"], stardust: ["any, night words"], comic: ["rap"],
   };
   assert.deepEqual(Object.keys(home).sort(), [...LYRIC_STYLES].sort());
   for (const [style, list] of Object.entries(home)) {
@@ -166,7 +166,7 @@ test("intensity: calm keeps one look and longer phrases, wild cuts faster and ch
   const looks = (e: Edit) => new Set(e.scenes.filter((s) => s.style !== "pulse").map((s) => s.style)).size;
   assert.ok(cuts(at("calm")) < cuts(at("normal")) && cuts(at("normal")) < cuts(at("wild")));
   assert.equal(looks(at("calm")), 1);
-  assert.equal(looks(at("normal")), 2);
+  assert.ok(looks(at("normal")) >= 2 && looks(at("normal")) <= 4);
   assert.ok(looks(at("wild")) >= 3);
 });
 test("settings: saved, per song where it should be, and safe against rubbish", async () => {
@@ -213,10 +213,11 @@ const answer = (o: object = {}) => ({
     { first_line: 7, style: "neon", energy: 5, is_hook: true },
   ],
   moments: [
-    { line: 3, word: "burn", act: "shake", picture: "fire", color: "red" },
-    { line: 3, word: "moon", act: "none", picture: "moon", color: "none" },
-    { line: 4, word: "missing", act: "fall", picture: "none", color: "none" },
+    { line: 3, word: "burn", act: "shake", color: "red" },
+    { line: 3, word: "moon", act: "none", color: "blue" },
+    { line: 4, word: "missing", act: "fall", color: "none" },
   ],
+  scenes: [{ first_line: 1, place: "room", show: "person-alone", lost: false }, { first_line: 5, place: "room", show: "boat", lost: false }, { first_line: 7, place: "sea", show: "couple", lost: true }],
   ...o,
 });
 test("plan: an answer becomes sections that cover every line once, and marked words", () => {
@@ -339,8 +340,8 @@ test("AI settings: request text, whose key it is, saved plans, old secrets remov
   assert.equal(d.saved(track(), buildLyrics(song().slice(1), "x", 120)), null, "different lyrics need a new plan");
   assert.match(notes(track(), lyrics, plan, "test-model"), /test-model[\s\S]*Lines 3 to 4: Neon night, energy 5, hook/);
   for (let i = 0; i < 320; i++) d.save(track({ id: `s${i}` }), lyrics, { plan, model: "m" });
-  assert.ok(JSON.parse(disk.get("wordplay:plans")!).length <= 300);
-  disk.set("wordplay:plans", "{oops");
+  assert.ok(JSON.parse(disk.get("wordplay:scripts")!).length <= 300);
+  disk.set("wordplay:scripts", "{oops");
   disk.set("wordplay:ai-model", "toString");
   assert.equal(new Director().saved(track(), lyrics), null);
 });

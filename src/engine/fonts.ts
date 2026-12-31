@@ -1,3 +1,5 @@
+import tall from "@fontsource/anton/files/anton-latin-400-normal.woff2";
+import comic from "@fontsource/bangers/files/bangers-latin-400-normal.woff2";
 import tower from "@fontsource/abril-fatface/files/abril-fatface-latin-400-normal.woff2";
 import block from "@fontsource/archivo-black/files/archivo-black-latin-400-normal.woff2";
 import poster from "@fontsource/dm-serif-display/files/dm-serif-display-latin-400-italic.woff2";
@@ -29,6 +31,8 @@ export function loadFonts(): Promise<void> {
         ["WP Vow", vow, {}],
         ["WP Yatra", yatra, {}],
         ["WP Pixel", pixel, { weight: "600" }],
+        ["WP Tall", tall, {}],
+        ["WP Comic", comic, {}],
       ] as const
     ).map(async ([name, bytes, desc]) => {
       const face = new FontFace(name, bytes, desc);

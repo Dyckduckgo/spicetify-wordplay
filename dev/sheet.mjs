@@ -1,4 +1,5 @@
 // node dev/sheet.mjs out.jpg WxH "song,style,t[,json options]" ... -> contact sheet of exact frames, drawn side by side.
+// t is in seconds, or "@2+0.1" for a tenth of a second into the third scene.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -23,19 +24,25 @@ await Promise.all([0, 1, 2].map(async () => {
   page.on("pageerror", (e) => console.log("pageerror:", e.message));
   page.on("console", (m) => (m.type() === "error" || /\[wordplay\]/.test(m.text())) && !/404/.test(m.text()) && console.log("console:", m.text().slice(0, 600)));
   await page.goto(`http://localhost:${srv.address().port}/dev/index.html?fresh&paused`);
+  // SONGS=file.json adds songs of your own: { key: { title, artist, bpm, cover, features, genres, lines } }.
+  if (process.env.SONGS) await page.evaluate((x) => { for (const [k, s] of Object.entries(x)) fake.songs[k] = { ...s, cover: fake.songs[s.cover].cover }; }, JSON.parse(await readFile(process.env.SONGS, "utf8")));
   await page.addScriptTag({ content: code });
   while (jobs.length) {
     const [i, [song, style, t, o]] = jobs.shift();
     try {
       const [jpg, err] = await page.evaluate(async ([k, s, W, H, T, O]) => {
         const b = await window.bench(k, s === "auto" ? undefined : s, W, H, O);
+        if (typeof T === "string") {
+          const [n, d] = T.slice(1).split("+").map(Number);
+          T = (b.edit.scenes[n]?.start ?? 0) + (d || 0);
+        }
         // Letters are prepared a few per frame, so draw a moment earlier first.
         b.draw(T - 0.05);
         const j = b.jpeg(T);
         const e = b.error();
         b.done();
         return [j, e];
-      }, [song, style, w, h, Number(t), o ? JSON.parse(o) : {}]);
+      }, [song, style, w, h, t.startsWith("@") ? t : Number(t), o ? JSON.parse(o) : {}]);
       if (err) console.log(`GL error ${err} in ${song},${style},${t}`);
       writeFileSync(join(dir, `${String(i).padStart(3, "0")}.jpg`), Buffer.from(jpg.split(",")[1], "base64"));
     } catch (e) { console.log(`${song},${style},${t}:`, String(e.message).slice(0, 900)); }

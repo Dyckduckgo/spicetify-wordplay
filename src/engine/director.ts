@@ -2,6 +2,7 @@ import { clamp, hash, rand } from "./math.ts";
 import { LYRIC_STYLES, type LyricStyle } from "./types.ts";
 import type { Analysis, Edit, Intensity, Line, Lyrics, Scene, Shot, StyleId, Track, Word } from "./types.ts";
 import { type Plan, type Section, markLines } from "./plan.ts";
+import { type Tableau, readLines, vividness } from "./reader.ts";
 import { MOODS, type Mood, bare } from "./words.ts";
 
 export { LYRIC_STYLES, type LyricStyle };
@@ -48,6 +49,8 @@ export function rankStyles(b: Brief): { id: LyricStyle; score: number }[] {
   const desi = g(/bollywood|filmi|desi|punjabi|ghazal|sufi|hindi|tamil|telugu|bolero|bachata|romantic|mandopop/i);
   const calm = 1 - energy;
   const dance = b.analysis.dance ?? 0.5;
+  // About half of ordinary lines name a place, a thing or something happening.
+  const vivid = clamp((vividness(b.lyrics?.lines ?? []) - 0.3) / 0.6);
 
   const score: Record<LyricStyle, number> = {
     blocks: 0.15 + 0.5 * energy + 0.35 * mood.hype + 0.2 * pace + 0.5 * rap + 0.15 * rock - 0.4 * soft,
@@ -60,10 +63,14 @@ export function rankStyles(b: Brief): { id: LyricStyle; score: number }[] {
     laser: 0.05 + 0.3 * fast + 0.3 * energy + 0.45 * mood.party + 0.6 * club + 0.15 * dance - 0.5 * soft - 0.3 * mood.sad,
     torn: 0.05 + 0.4 * energy + 0.3 * mood.hype + 0.3 * (1 - happy) + 0.7 * rock + 0.1 * rap - 0.4 * soft - 0.25 * mood.love,
     petals: 0.15 + 0.55 * mood.love + 0.2 * soft + 0.15 * happy * calm + 0.4 * desi + 0.15 * hindi + 0.1 * slow - 0.35 * mood.hype - 0.15 * rap - 0.2 * rock,
+    // Genres pull hard, so a song with a lot to see gets to pull back.
+    story: 0.3 + (b.genres.length ? 0.95 : 0.36) * vivid + 0.1 * mood.sad + 0.1 * mood.night,
+    stardust: 0.47 + 0.2 * club + 0.2 * mood.night + 0.2 * slow + 0.15 * mood.love + 0.15 * calm - 0.25 * pace - 0.2 * rock,
+    comic: 0.12 + 0.3 * energy + 0.25 * mood.hype + 0.35 * mood.playful + 0.25 * pictures + 0.25 * rap + 0.15 * bright - 0.45 * mood.sad - 0.4 * soft - 0.15 * mood.love,
     pixel: 0.27 + 0.35 * calm * happy + 0.2 * soft + 0.65 * cosy + 0.2 * mood.playful - 0.25 * mood.hype - 0.15 * fast,
   };
   const seed = seedFor(b);
-  return LYRIC_STYLES.map((id, i) => ({ id, score: score[id] + rand(seed, i) * (b.remix ? 0.8 : 0.6) - (TIRED[b.avoid?.indexOf(id) ?? -1] ?? 0) })).sort(
+  return LYRIC_STYLES.map((id, i) => ({ id, score: score[id] + rand(seed, i) * (b.remix ? 0.8 : 0.6) - (TIRED[b.avoid?.indexOf(id) ?? -1] ?? 0) * (id === "story" ? 0.5 : 1) })).sort(
     (a, z) => z.score - a.score,
   );
 }
@@ -120,12 +127,28 @@ const LEAD = 0.06;
 const BREAK = 5.5;
 const HOLD = 1.6;
 
-function makeShots(groups: { words: Word[]; intensity: number }[], limit: number, seed: number): Shot[] {
+/** A verse longer than this changes looks halfway. */
+const LONG = 26;
+/** The shortest time a place stays up before the next one may take over. */
+const STAY = 1.9;
+/** Cuts story mode where the lyrics move somewhere else. Places named too soon after a change are visited in passing. */
+function byPlace(shots: Shot[]): Shot[][] {
+  const parts: Shot[][] = [];
+  for (const s of shots) {
+    const last = parts[parts.length - 1];
+    const here = last?.[0]!.tableau!.place;
+    if (!last || (s.tableau!.place !== here && s.start - last[0]!.start >= STAY && s.tableau !== last[last.length - 1]!.tableau)) parts.push([s]);
+    else last.push(s);
+  }
+  return parts;
+}
+
+function makeShots(groups: { words: Word[]; intensity: number; tableau?: Tableau }[], limit: number, seed: number): Shot[] {
   return groups.map((g, i) => {
     const next = groups[i + 1]?.words[0]!.start;
     const start = Math.max(0, g.words[0]!.start - LEAD);
     const end = next !== undefined ? next - LEAD : limit;
-    return { words: g.words, start, end: Math.max(end, start + 0.2), seed: hash(`${seed}:${i}`), index: i, intensity: g.intensity };
+    return { words: g.words, start, end: Math.max(end, start + 0.2), seed: hash(`${seed}:${i}`), index: i, intensity: g.intensity, tableau: g.tableau };
   });
 }
 
@@ -164,10 +187,15 @@ export function direct(b: Brief): Edit {
   // Calm keeps one look all the way through. Wild finds a new one for every chorus.
   const hooks: LyricStyle[] = b.only ? [b.only] : how === "calm" ? [main] : looks?.[1] ? [looks[1]] : ranked.slice(1, how === "wild" ? 4 : 2).map((s) => s.id);
   const chorus = hooks[0]!;
+  // Verses take turns between looks, so the second one never replays the first.
+  const verses: LyricStyle[] = b.only || how === "calm" ? [main] : [main, ...ranked.map((s) => s.id).filter((id) => id !== main && !hooks.includes(id)).slice(0, how === "wild" ? 3 : 2)];
+  // A song with plenty to see gets at least one stretch of it drawn, whatever else suits it.
+  if (verses.length > 1 && ![...verses.slice(0, 2), chorus].includes("story") && vividness(b.lyrics?.lines ?? []) > 0.25) verses.splice(1, 0, "story");
   const duration = Math.max(b.track.duration, 1);
   const plain = b.lyrics && b.lyrics.sync !== "none" ? b.lyrics.lines : [];
   const plan = plain.length ? b.plan : null;
   const lines = plan ? markLines(plain, plan).lines : plain;
+  const staged = readLines(lines, seed, plan?.scenes);
   const scenes: Scene[] = [];
   const push = (s: Omit<Scene, "seed">) => scenes.push({ ...s, seed: hash(`${seed}/${scenes.length}`) });
 
@@ -186,10 +214,14 @@ export function direct(b: Brief): Edit {
   const hit = plan ? lines.map((_, i) => sectionAt(plan, i).hook) : findChorus(lines);
   const same = (i: number, j: number) => (plan ? sectionAt(plan, i) === sectionAt(plan, j) : hit[i] === hit[j]);
   let round = 0;
+  let turn = 0;
   for (let i = 0; i < lines.length; ) {
     let j = i + 1;
     while (j < lines.length && same(i, j) && lines[j]!.start - lines[j - 1]!.end < BREAK) j++;
     const isChorus = hit[i]!;
+    // Half a minute of one look is long enough. The second half of a long verse moves on to the next.
+    const long = !plan && !isChorus && verses.length > 1 && j - i >= 6 && lines[j - 1]!.end - lines[i]!.start > LONG;
+    if (long) j = i + Math.ceil((j - i) / 2);
     if (isChorus) round++;
     const part = plan ? sectionAt(plan, i) : null;
     const block = lines.slice(i, j);
@@ -199,9 +231,12 @@ export function direct(b: Brief): Edit {
     const gap = next - sung > BREAK;
     const end = gap ? sung + HOLD : next - LEAD;
     const intensity = part ? 0.3 + 0.7 * part.energy : isChorus ? clamp(0.55 + 0.15 * round) : clamp(0.3 + 0.2 * (block[0]!.start / duration));
-    const groups = block.flatMap((l) => cutLine(l.words, how).map((words) => ({ words, intensity })));
-    const style = planned && part ? part.style : isChorus ? hooks[(round - 1) % hooks.length]! : main;
-    push({ style, start, end, shots: makeShots(groups, end, seed + i), kind: isChorus ? "chorus" : "verse", energy: part?.energy });
+    const groups = block.flatMap((l, k) => cutLine(l.words, how).map((words) => ({ words, intensity, tableau: staged[i + k] })));
+    const style = planned && part ? part.style : isChorus ? hooks[(round - 1) % hooks.length]! : verses[turn++ % verses.length]!;
+    const shots = makeShots(groups, end, seed + i);
+    const kind = isChorus ? "chorus" : "verse";
+    if (style === "story") for (const p of byPlace(shots)) push({ style, start: p[0] === shots[0] ? start : p[0]!.start, end: p[p.length - 1]!.end, shots: p, kind, energy: part?.energy });
+    else push({ style, start, end, shots, kind, energy: part?.energy });
     if (gap) push({ style: "pulse", start: end, end: next - LEAD, shots: [], kind: "break" });
     i = j;
   }

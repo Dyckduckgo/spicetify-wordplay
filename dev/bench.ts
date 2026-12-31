@@ -6,9 +6,11 @@ import { loadFonts } from "../src/engine/fonts.ts";
 import { buildLyrics, parseLyricsfile } from "../src/engine/lyrics.ts";
 import { hash } from "../src/engine/math.ts";
 import { readPlan } from "../src/engine/plan.ts";
+import { PLACES, THINGS, fits } from "../src/engine/reader.ts";
 import { Stage } from "../src/engine/stage.ts";
 import { loadCover, pixels } from "../src/shell/sources.ts";
 
+(window as any).things = THINGS.map((x) => [x, PLACES.filter((p) => fits(x, p))]);
 (window as any).bench = async (key: string, only: any, w: number, h: number, o: any = {}) => {
   const s = (window as any).fake.songs[key];
   await loadFonts();

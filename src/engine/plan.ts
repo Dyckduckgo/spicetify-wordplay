@@ -1,5 +1,5 @@
-import { ICONS, type IconName } from "../generated/icons.ts";
 import { clamp } from "./math.ts";
+import { PLACES, type Place, THINGS, type Thing } from "./reader.ts";
 import { LYRIC_STYLES, type Line, type LyricStyle } from "./types.ts";
 import { bare } from "./words.ts";
 
@@ -24,8 +24,15 @@ export interface Moment {
   line: number;
   word: string;
   act?: Act;
-  picture?: IconName;
   color?: ColorName;
+}
+/** What story mode paints from this line on, until the next one. */
+export interface Staging {
+  line: number;
+  place: Place;
+  show?: Thing;
+  /** It is missing, lost or only remembered, so it fades. */
+  lost: boolean;
 }
 /** What the AI director hands over. It never contains lyric lines, only line numbers and single words. */
 export interface Plan {
@@ -33,18 +40,19 @@ export interface Plan {
   color?: ColorName;
   accent?: ColorName;
   sections: Section[];
+  scenes: Staging[];
   moments: Moment[];
 }
 
 /** Looks that belong to the same world, for lifting a hook out of its verses. */
 const PARTNER: Record<LyricStyle, LyricStyle> = {
-  blocks: "torn", torn: "blocks", tower: "laser", laser: "blocks", tunnel: "neon", neon: "tunnel", rain: "neon", petals: "doodle", doodle: "cutout", cutout: "doodle", pixel: "doodle",
+  blocks: "torn", torn: "blocks", tower: "laser", laser: "blocks", tunnel: "neon", neon: "tunnel", rain: "neon", petals: "doodle", doodle: "cutout", cutout: "comic", pixel: "doodle", story: "stardust", stardust: "story", comic: "blocks",
 };
 const MAX_SECTIONS = 30;
 const MAX_MOMENTS = 80;
+const MAX_SCENES = 80;
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max) : "");
 const one = <T extends string>(v: unknown, list: readonly T[]): T | undefined => (list.includes(v as T) ? (v as T) : undefined);
-export const PICTURES = Object.keys(ICONS) as IconName[];
 const NAMES = Object.keys(COLORS) as ColorName[];
 
 /**
@@ -80,11 +88,17 @@ export function readPlan(data: any, lineCount: number): Plan | null {
     const at = line(m?.line);
     const word = str(m?.word, 40);
     const act = one(m?.act, ACTS);
-    const picture = one(m?.picture, PICTURES);
     const color = one(m?.color, NAMES);
-    if (at >= 0 && at < lineCount && word && (act || picture || color)) moments.push({ line: at, word, act, picture, color });
+    if (at >= 0 && at < lineCount && word && (act || color)) moments.push({ line: at, word, act, color });
   }
-  return { note: str(data.note, 140), color: one(data.color, NAMES), accent: one(data.accent, NAMES), sections, moments };
+  const scenes: Staging[] = [];
+  for (const s of (Array.isArray(data.scenes) ? data.scenes : []).slice(0, MAX_SCENES)) {
+    const at = line(s?.first_line);
+    const place = one(s?.place, PLACES);
+    if (at >= 0 && at < lineCount && place && !scenes.some((x) => x.line === at)) scenes.push({ line: at, place, show: one(s?.show, THINGS), lost: s?.lost === true });
+  }
+  scenes.sort((a, b) => a.line - b.line);
+  return { note: str(data.note, 140), color: one(data.color, NAMES), accent: one(data.accent, NAMES), sections, scenes, moments };
 }
 
 /** Marks the words a plan singles out. Returns new lines, so the originals stay clean for the next plan. */
@@ -105,7 +119,6 @@ export function markLines(lines: Line[], plan: Plan): { lines: Line[]; found: nu
       found++;
       const w = words[k]!;
       w.act = m.act;
-      if (m.picture) w.icon = m.picture;
       if (m.color) w.hue = COLORS[m.color];
       w.weight = m.act === "whisper" ? Math.min(w.weight, 0.3) : Math.max(w.weight, 0.85);
     }
@@ -118,7 +131,7 @@ export function markLines(lines: Line[], plan: Plan): { lines: Line[]; found: nu
 export const PLAN_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["note", "color", "accent", "verse_look", "hook_look", "sections", "moments"],
+  required: ["note", "color", "accent", "verse_look", "hook_look", "sections", "scenes", "moments"],
   properties: {
     note: { type: "string", description: "One plain sentence, at most 15 words, telling the listener the idea behind this edit. No quotes from the lyrics." },
     color: { type: "string", enum: ["cover", ...NAMES], description: "Main colour of the whole edit. \"cover\" keeps the album cover's own colour." },
@@ -139,18 +152,31 @@ export const PLAN_SCHEMA = {
         },
       },
     },
+    scenes: {
+      type: "array",
+      description: "What story mode paints, in order. Only for lines in sections that use story.",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["first_line", "place", "show", "lost"],
+        properties: {
+          first_line: { type: "integer", description: "The line where this scene begins. It stays until the next one." },
+          place: { type: "string", enum: [...PLACES] },
+          show: { type: "string", enum: ["none", ...THINGS] },
+          lost: { type: "boolean", description: "True when the line says it is gone, missing or only a memory." },
+        },
+      },
+    },
     moments: {
       type: "array",
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["line", "word", "act", "picture", "color"],
+        required: ["line", "word", "act", "color"],
         properties: {
           line: { type: "integer" },
           word: { type: "string", description: "One single word, copied exactly from that line." },
           act: { type: "string", enum: ["none", ...ACTS] },
-          // Not an enum: a list this long is more than some services can enforce. Unknown names are dropped on reading.
-          picture: { type: "string", description: "The exact name of one picture from the list, or \"none\"." },
           color: { type: "string", enum: ["none", ...NAMES] },
         },
       },

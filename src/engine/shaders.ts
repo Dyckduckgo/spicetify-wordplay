@@ -1,3 +1,6 @@
+import { placeSource } from "./places.ts";
+import type { Place } from "./reader.ts";
+
 export const GLYPH_VS = `#version 300 es
 layout(location=0) in vec2 corner;
 layout(location=1) in vec3 org;
@@ -321,5 +324,5 @@ void main() {
   o = vec4(grain(c, .03), 1.);
 }`,
 } as const;
-export type BackgroundId = keyof typeof BACKGROUNDS;
-export const backgroundSource = (id: BackgroundId) => BG_HEAD + BACKGROUNDS[id];
+export type BackgroundId = keyof typeof BACKGROUNDS | `at-${Place}`;
+export const backgroundSource = (id: BackgroundId) => BG_HEAD + (id.startsWith("at-") ? placeSource(id.slice(3) as Place) : BACKGROUNDS[id as keyof typeof BACKGROUNDS]);

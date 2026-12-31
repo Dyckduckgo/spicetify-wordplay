@@ -11,21 +11,24 @@ import { build } from "esbuild";
 const { chromium } = createRequire("/")("playwright");
 const root = new URL("..", import.meta.url).pathname;
 
-/** [style, words, seconds, moments?] in the order they play. */
+/** [style, words, seconds, [place, thing]?] in the order they play. The last part is what story mode paints. */
 const HERO = [
-  ["blocks", "Every song gets", 1.5], ["torn", "its own lyric edit", 1.7], ["rain", "Sad songs rain", 1.7], ["laser", "Dance songs glow", 1.6],
-  ["petals", "Love songs bloom", 1.8], ["neon", "City songs buzz", 1.6], ["pixel", "Cosy songs stay home", 1.9], ["tower", "All live inside Spotify", 1.9],
+  ["story", "Love songs", 1.6, ["night", "couple"]], ["story", "Sad songs", 1.6, ["storm", "under-umbrella"]], ["blocks", "Loud songs", 1.4], ["story", "Road trip songs", 1.8, ["road", "car"]],
+  ["stardust", "Big feelings", 1.7], ["comic", "Bold lines", 1.5], ["story", "Party songs", 1.6, ["stage", "dancer"]], ["neon", "City songs", 1.4], ["story", "All inside Spotify", 2, ["sea", "arms-wide"]],
 ];
-const CARD = [["cutout", "Wordplay", 1.3], ["blocks", "Your lyrics", 1.2], ["laser", "come alive", 1.2], ["torn", "in every", 1], ["neon", "single", 1], ["petals", "song", 1.1]];
+const CARD = [["story", "Your lyrics", 1.5, ["night", "couple"]], ["stardust", "come alive", 1.4], ["story", "in every", 1.2, ["road", "car"]], ["comic", "single", 1.1], ["story", "song", 1.3, ["sea", "arms-wide"]]];
 const GALLERY = {
   blocks: "Louder than the drums", tower: "Every word adds another floor", tunnel: "Straight past you into the night", doodle: "A star and a heart", cutout: "Sunshine on a Sunday",
-  rain: "Come back home", neon: "Meet me downtown", laser: "Hands up tonight", torn: "Never say sorry", petals: "Forever yours", pixel: "One more quiet night",
+  rain: "Come back home", neon: "Meet me downtown", laser: "Hands up tonight", torn: "Never say sorry", petals: "Forever yours", pixel: "One more quiet night", stardust: "Made of stars", comic: "Here comes trouble",
 };
+const SCENES = [["story", "Meet me under the moon", 2.4, ["night", "couple"]], ["story", "Drive until the sunrise", 2.4, ["road", "car"]], ["story", "I was falling for you", 2.4, ["sky", "person-falling"]], ["story", "Make a wish tonight", 2.4, ["night", "lanterns"]]];
 const JOBS = {
   hero: { script: HERO, w: 840, h: 420, fps: 18, q: 50, first: 1 },
   card: { script: CARD, w: 400, h: 400, fps: 18, q: 62, first: 0.8 },
   reel: { script: [...HERO, ["cutout", "Wordplay", 1.6], ["blocks", "Free on Spicetify", 2.2]], w: 720, h: 1280, fps: 30, video: true },
   ...Object.fromEntries(Object.entries(GALLERY).map(([style, words]) => [style, { script: [[style, words, 3.3]], w: 400, h: 250, fps: 15, q: 55, first: 1.75 }])),
+  scenes: { script: SCENES, w: 840, h: 380, fps: 16, q: 55, first: 1.5 },
+  story: { script: [["story", "Alone by the ocean", 3.3, ["sea", "person-alone"]]], w: 400, h: 250, fps: 15, q: 55, first: 1.75 },
   pulse: { script: [["pulse", "Wordplay", 3.87]], w: 400, h: 250, fps: 15, q: 55, first: 1.5 },
 };
 const wanted = process.argv.slice(2);
@@ -72,7 +75,7 @@ await Promise.all([0, 1, 2, 3].map(async () => {
           return line;
         });
         fake.songs.pitch = { title: "Wordplay", artist: "your song", bpm: 124, cover: fake.songs.comet.cover, features: {}, genres: [], lines };
-        const plan = { note: "", color: "cover", accent: "cover", sections: script.map(([style], i) => ({ first_line: i + 1, style: style === "pulse" ? "blocks" : style, energy: 4, is_hook: i % 2 === 1 })), moments: [] };
+        const plan = { note: "", color: "cover", accent: "cover", sections: script.map(([style], i) => ({ first_line: i + 1, style: style === "pulse" ? "blocks" : style, energy: 4, is_hook: i % 2 === 1 && script.some(([s]) => s !== script[0][0]) })), scenes: script.flatMap(([, , , at], i) => (at ? [{ first_line: i + 1, place: at[0], show: at[1], lost: false }] : [])), moments: [] };
         window.b = await window.bench("pitch", undefined, w, h, { plan });
         if (script[0][0] === "pulse") window.b.edit.scenes.splice(0, 99, { style: "pulse", start: -3, end: 95, shots: [], kind: "break", seed: 5 });
       }, [job.script, job.w, job.h]);

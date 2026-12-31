@@ -78,7 +78,7 @@ const colours = async (page, sel = ".wp-canvas") => {
   }, png);
 };
 
-const ALL = ["blocks", "tower", "tunnel", "doodle", "cutout", "rain", "neon", "laser", "torn", "petals", "pixel"];
+const ALL = ["blocks", "tower", "tunnel", "doodle", "cutout", "rain", "neon", "laser", "torn", "petals", "pixel", "story", "stardust", "comic"];
 const frames = (key, styles, sizes, o = {}) => group(`draws without graphics errors: ${key}, ${styles.join(" ")}`, async (page) => {
   await page.goto(`${base}?fresh&paused&song=${key}`);
   await page.addScriptTag({ content: bench });
@@ -106,6 +106,27 @@ const frames = (key, styles, sizes, o = {}) => group(`draws without graphics err
   assert.deepEqual(out.bad, []);
   assert.equal(out.n, styles.length * sizes.length * 70);
   results.push(`     ${out.n} frames, ${out.mid.toFixed(1)} ms of script time in the middle, ${out.late.toFixed(1)} ms at the 95th percentile`);
+});
+/** Story mode has far more to draw than one song shows, so every thing is drawn in every place it can be in. */
+const things = () => group("story: every thing in every place it belongs draws without graphics errors", async (page) => {
+  await page.goto(`${base}?fresh&paused`);
+  await page.addScriptTag({ content: bench });
+  const out = await page.evaluate(async () => {
+    const all = window.things.flatMap(([thing, places]) => places.map((place) => ({ thing, place })));
+    const b = await window.bench("comet", "story", 200, 120);
+    const shot = b.edit.scenes.find((x) => x.shots.length).shots[0];
+    const bad = [];
+    all.forEach(({ thing, place }, i) => {
+      const tableau = { place, cast: [{ thing, gone: i % 3 === 0, at: 0.3 }], start: 0, end: 90, seed: i * 7919 };
+      b.edit.scenes.splice(0, 99, { style: "story", start: 0, end: 95, kind: "verse", seed: i, shots: [{ ...shot, start: 0, end: 90, tableau }] });
+      b.draw(1.6);
+      if (b.error()) bad.push(`${thing} in ${place}`);
+    });
+    b.done();
+    return { bad, n: all.length };
+  });
+  assert.deepEqual(out.bad, []);
+  assert.ok(out.n > 250);
 });
 /** Counts brightness swings the way the photosensitivity guideline does: pairs of opposite jumps of 10% or more. */
 const flashes = (styles) => group(`flashes stay within three a second: ${styles.join(" ")}`, async (page) => {
@@ -158,8 +179,9 @@ const flashes = (styles) => group(`flashes stay within three a second: ${styles.
     const moving = (f, i) => ((i + f * 5) % 96 < 40 ? 0.9 : 0.05);
     const control = [count(fake(strobe)), count(fake((f, i) => (i < 10 ? strobe(f) : 0.2))), count(fake((f) => f / 90)), count(fake(moving))];
     const res = [];
-    // The harshest thing a plan can do: every line in a new colour, every key word slamming.
-    const plan = { note: "x", sections: [{ first_line: 1, style: "blocks", energy: 5, is_hook: false }], moments: ["dollar", "avenue", "crown", "tower", "comets", "burn", "hands", "speakers"].map((word, i) => ({ line: i + 1, word, act: "slam", picture: "none", color: i % 2 ? "gold" : "blue" })) };
+    // The harshest thing a plan can do: every line in a new colour, every key word slamming, and story mode jumping between dark and glaring places.
+    const jumps = [["night", "lightning"], ["heaven", "person-praying"], ["stage", "disco-ball"], ["snow", "house"], ["city", "fireworks"], ["storm", "lightning"], ["stage", "disco-ball"], ["night", "fireworks"]];
+    const plan = { note: "x", scenes: jumps.map(([place, show], i) => ({ first_line: i + 1, place, show, lost: false })), sections: [{ first_line: 1, style: "blocks", energy: 5, is_hook: false }], moments: ["dollar", "avenue", "crown", "tower", "comets", "burn", "hands", "speakers"].map((word, i) => ({ line: i + 1, word, act: "slam", color: i % 2 ? "gold" : "blue" })) };
     for (const style of list) {
       for (const steady of [false, true]) {
         const b = await window.bench("comet", style, 240, 150, { intensity: "wild", steady, plan });
@@ -193,7 +215,7 @@ const GROQ = "gsk_MadeUpKeyForTestsMadeUpKeyForTestsMadeUpKeyForTe";
 const PLAN = {
   note: "Paper comets as teenage bravado.", color: "teal", accent: "gold",
   sections: [{ first_line: 1, style: "tower", energy: 3, is_hook: false }, { first_line: 5, style: "torn", energy: 5, is_hook: true }],
-  moments: [{ line: 1, word: "dollar", act: "spin", picture: "money", color: "none" }, { line: 5, word: "comets", act: "fall", picture: "shooting-star", color: "blue" }],
+  moments: [{ line: 1, word: "dollar", act: "spin", color: "none" }, { line: 5, word: "comets", act: "fall", color: "blue" }],
 };
 const send = (status, body, headers = {}) => ({ status, headers: { "access-control-allow-origin": "*", "access-control-expose-headers": "retry-after", "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 const plan = (text = JSON.stringify(PLAN), finish_reason = "stop") => send(200, { choices: [{ message: { content: text }, finish_reason }] });
@@ -282,7 +304,7 @@ const directorGroups = () => [
     const titles = () => asked.map((a) => a.song.match(/Title: (.*)/)[1]);
     assert.deepEqual(titles(), ["Paper Comets"]);
     await page.evaluate(() => fake.seek(70));
-    await page.waitForFunction(() => localStorage.getItem("wordplay:plans")?.split("sections").length === 3);
+    await page.waitForFunction(() => localStorage.getItem("wordplay:scripts")?.split("sections").length === 3);
     assert.deepEqual(titles(), ["Paper Comets", "Slow Tide (Demo)"]);
   }),
   lightly("AI director: retired models are skipped, and the one that works is remembered", async (page) => {
@@ -292,11 +314,11 @@ const directorGroups = () => [
     await idea(page, /teenage bravado/);
     assert.deepEqual(asked.map((a) => a.model), ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"]);
     await page.evaluate(() => fake.load("lemon"));
-    await page.waitForFunction(() => localStorage.getItem("wordplay:plans")?.split("sections").length === 3);
+    await page.waitForFunction(() => localStorage.getItem("wordplay:scripts")?.split("sections").length === 3);
     assert.equal(asked[2].model, "gemini-flash-lite-latest");
   }, { expect: /404/ }),
   lightly("AI director: an answer rejected over one bad value is still used", async (page) => {
-    const nearly = { ...PLAN, moments: [...PLAN.moments, { line: 2, word: "avenue", act: "explode", picture: "none", color: "none" }] };
+    const nearly = { ...PLAN, moments: [...PLAN.moments, { line: 2, word: "avenue", act: "explode", color: "none" }] };
     const asked = await service(page, () => send(400, { error: { code: "json_validate_failed", type: "invalid_request_error", message: "no", failed_generation: JSON.stringify(nearly) } }));
     await withKey(page, { key: GROQ });
     await page.goto(`${base}?song=comet`);
@@ -309,7 +331,7 @@ const directorGroups = () => [
     await page.goto(`${base}?song=comet`);
     await idea(page, /teenage bravado/);
     await page.evaluate(() => fake.load("lemon"));
-    await page.waitForFunction(() => localStorage.getItem("wordplay:plans")?.split("sections").length === 3);
+    await page.waitForFunction(() => localStorage.getItem("wordplay:scripts")?.split("sections").length === 3);
     assert.deepEqual(asked.map((a) => a.model), ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash-lite"]);
   }, { expect: /503/ }),
   lightly("AI director: a model that cannot keep the strict format gets one looser try", async (page) => {
@@ -430,7 +452,7 @@ await Promise.all([
     await page.click(button);
     await ready(page);
     await press(page, "[data-do=menu]");
-    assert.equal(await page.locator("[data-style]").count(), 12);
+    assert.equal(await page.locator("[data-style]").count(), 15);
     await press(page, "[data-style=tower]");
     assert.equal(await page.textContent(".wp-name"), "Word tower");
     assert.equal(await page.locator(".wp-menu.open").count(), 1, "stays open to try more");
@@ -602,13 +624,17 @@ await Promise.all([
     assert.match(await page.textContent(".wp-note"), /hardware acceleration/);
   }),
   frames("comet", ALL.slice(0, 5), [[320, 200], [140, 260]]),
-  frames("comet", ALL.slice(5), [[320, 200], [140, 260]], { intensity: "wild" }),
+  frames("comet", ALL.slice(5, 11), [[320, 200], [140, 260]], { intensity: "wild" }),
+  frames("comet", ALL.slice(11), [[320, 200], [140, 260]], { intensity: "wild" }),
   frames("hindi", ALL.slice(0, 5), [[300, 190]]),
-  frames("hindi", ALL.slice(5), [[500, 140]]),
+  frames("hindi", ALL.slice(5, 11), [[500, 140]]),
+  frames("hindi", ALL.slice(11), [[500, 140], [300, 190]]),
+  things(),
   flashes(ALL.slice(0, 3)),
   flashes(ALL.slice(3, 6)),
   flashes(ALL.slice(6, 9)),
-  flashes(ALL.slice(9)),
+  flashes(ALL.slice(9, 12)),
+  flashes(ALL.slice(12)),
 ]);
 await browser.close();
 srv.close();

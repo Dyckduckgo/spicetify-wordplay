@@ -10,7 +10,7 @@ export const REACH = 26;
 const PAD = REACH + 3;
 export const ATLAS = 4096;
 
-export type FontId = "block" | "slant" | "script" | "tower" | "poster" | "wide" | "foggy" | "tube" | "sign" | "vow" | "pixel";
+export type FontId = "block" | "slant" | "script" | "tower" | "poster" | "wide" | "foggy" | "tube" | "sign" | "vow" | "pixel" | "tall" | "comic";
 const SYSTEM = `"Segoe UI", "Helvetica Neue", "Noto Sans", "Nirmala UI", "Kohinoor Devanagari", "PingFang SC", "Microsoft YaHei", sans-serif`;
 const FONTS: Record<FontId, string> = {
   block: `400 ${EM}px "WP Block", "Arial Black", ${SYSTEM}`,
@@ -24,6 +24,8 @@ const FONTS: Record<FontId, string> = {
   sign: `400 ${EM}px "WP Sign", "Snell Roundhand", ${SYSTEM}`,
   vow: `400 ${EM}px "WP Vow", "WP Yatra", "Snell Roundhand", ${SYSTEM}`,
   pixel: `600 ${EM}px "WP Pixel", monospace, ${SYSTEM}`,
+  tall: `400 ${EM}px "WP Tall", Impact, "Arial Narrow", ${SYSTEM}`,
+  comic: `400 ${EM}px "WP Comic", Impact, "Comic Sans MS", ${SYSTEM}`,
 };
 /** Light by design, so other scripts keep their normal weight in them. */
 const LIGHT: ReadonlySet<FontId> = new Set(["foggy", "tube", "sign", "vow"]);
@@ -40,6 +42,8 @@ export interface Glyph {
   u: number;
   v: number;
   adv: number;
+  /** Evenly spaced points inside the letter, measured from the box's lower left corner. */
+  dots?: [number, number][];
 }
 export interface Run {
   glyphs: { g: Glyph; x: number; adv: number }[];
@@ -184,6 +188,10 @@ export class GlyphAtlas {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, this.x, this.y, w, h, gl.RED, gl.UNSIGNED_BYTE, field);
     this.x += w + 1;
     this.row = Math.max(this.row, h);
+    if (key.startsWith("wide|")) {
+      g.dots = [];
+      for (let y = 2; y < h; y += 5) for (let x = 2; x < w; x += 5) if (field[y * w + x]! > 140) g.dots.push([x, h - y]);
+    }
     this.glyphs.set(key, g);
     return g;
   }

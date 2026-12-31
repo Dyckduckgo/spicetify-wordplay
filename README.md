@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="media/hero.webp" alt="Wordplay turning lyrics into 3D blocks, torn paper, rain on glass, lasers, petals, neon, pixel art and a tower of words" width="840">
+  <img src="media/hero.webp" alt="Wordplay painting lyrics as scenes: a couple under the moon, a figure with an umbrella in a storm, a car driving into the sunset, words made of stars, comic panels and neon" width="840">
 </p>
 
 <h1 align="center">Wordplay</h1>
 
 <p align="center"><b>Every song gets its own lyric edit, live inside Spotify.</b></p>
 
-You know those edits where the lyrics slam, glow and fall apart in time with the song? Wordplay makes them while the song plays. It reads the lyrics, beat, mood and album cover, picks a look that fits, and performs it word by word.
+You know those edits where the lyrics slam, glow and fall apart in time with the song? Wordplay makes them while the song plays. It reads the lyrics, paints scenes that show what they are about, and performs them word by word, in time with the beat and in the colors of the album cover.
 
 Everything you see on this page was drawn by the plugin.
 
@@ -35,11 +35,24 @@ spicetify apply
 If you later install it from the Marketplace, remove this copy with `spicetify config extensions wordplay.js-` and `spicetify apply`, or it will hide the newer one.
 </details>
 
-## Eleven looks
+## It shows what the song is about
 
-Auto picks for each song, gives the chorus its own look, and avoids repeating itself. You can also lock a favorite. The twelfth is a visualizer for songs without lyrics.
+<p align="center"><img src="media/scenes.webp" alt="A couple under the moon, a car driving into the sunset, a person falling through the clouds, and lanterns rising at night" width="840"></p>
+
+**Story** reads each line and paints it: 16 places, from a rainy hill to a concert stage, and more than 40 people and things to put in them. "Love" can be two people under the moon. "Broken" cracks the picture like glass. When the lyrics move somewhere else, so does the scene.
+
+It works with built-in rules in English, and with common Hindi and Spanish song words. Turn on the [AI director](#ai-director-optional-free) and it understands the song itself, in many languages.
+
+## Fourteen looks
+
+Auto mixes several in every song, saves one for the chorus, and avoids repeating itself. You can also lock a favorite. The fifteenth is a visualizer for songs without lyrics.
 
 <table>
+<tr>
+<td align="center" width="33%"><img src="media/story.webp" width="270" alt="A figure on a cliff by the sea"><br><b>Story</b><br>songs with something to see</td>
+<td align="center" width="33%"><img src="media/stardust.webp" width="270" alt="Words made of glowing specks"><br><b>Stardust</b><br>big emotions, night</td>
+<td align="center" width="33%"><img src="media/comic.webp" width="270" alt="Comic book panels"><br><b>Comic</b><br>playful, confident</td>
+</tr>
 <tr>
 <td align="center" width="33%"><img src="media/blocks.webp" width="270" alt="3D letters over the album cover"><br><b>Cover blocks</b><br>rap, high energy</td>
 <td align="center" width="33%"><img src="media/torn.webp" width="270" alt="Letters cut from magazines"><br><b>Torn paper</b><br>rock, metal, punk</td>
@@ -65,7 +78,7 @@ Auto picks for each song, gives the chorus its own look, and avoids repeating it
 ## What it does
 
 - **Words act.** "Fall" drops, "shake" trembles, "break" comes apart, and "blue" turns the whole scene blue.
-- **Words become pictures.** Over 100 drawings, matched in English and in common Hindi and Spanish song words.
+- **Scenes change like an edit.** Zooms, ink, irises, rips and glitches, each chosen to suit the look it leads to.
 - **It follows the song.** Word-by-word timing when it exists, real beats when Spotify provides them, colors from the cover.
 - **Remix.** One button gives the same song a different edit.
 - **Your pace.** Calm, normal or wild. Nudge the lyrics if your Bluetooth lags. Reduce flashing if you need to.
@@ -73,7 +86,7 @@ Auto picks for each song, gives the chorus its own look, and avoids repeating it
 
 ## AI director (optional, free)
 
-Turn this on and an AI reads a song's lyrics once, then plans the edit around what the words mean: which look each section gets, when it erupts, and which words deserve a moment. It understands many languages, and it knows that "Lisa" can mean the painting.
+Turn this on and an AI reads a song's lyrics once, then directs the edit around what the song means: who and what is in each scene, where it happens, which look each section gets, and which words deserve a moment. It understands many languages, and it reads between the lines, so "you're my sunshine" can be a couple rather than the weather.
 
 It is off by default and runs on a free key of your own:
 
@@ -91,7 +104,7 @@ Paste the key in the menu under **AI director**. Wordplay works out which servic
 - Your key is stored unencrypted in Spotify on your computer, where other Spicetify extensions could read it. Wordplay only sends it to the service it belongs to.
 - Free plans have daily limits. Plans are saved, so each song is asked about once, and songs you skip within five seconds are not asked about at all. The next song is planned in the last 40 seconds of the current one.
 - When the limit is reached, a model is busy or anything else fails, the built-in rules carry on.
-- A locked style, Calm and Remix override the looks the AI picked, but keep its words and colors.
+- A locked style, Calm and Remix override the looks the AI picked, but keep its scenes, words and colors.
 - **Copy notes** copies the plan as text, with single words and line numbers instead of the lyrics.
 </details>
 
@@ -122,10 +135,10 @@ npm install && npm run build
 
 `npm test` runs the logic tests. `npm run test:browser` runs the plugin against a stand-in Spotify in `dev/` and needs Playwright. `node dev/media.mjs` redraws the pictures on this page.
 
-New styles are welcome: each one is a single file in `src/styles`.
+New styles are welcome: each one is a single file in `src/styles`. The places and people of Story are in `src/engine/places.ts` and `src/engine/props.ts`, and `node dev/props.mjs sheet.jpg` draws them all.
 
 ## Credits
 
-Lyrics by the [LRCLIB](https://lrclib.net) and [lrc.red](https://lrc.red) communities. Icons by [Phosphor](https://phosphoricons.com). Fonts and other parts are listed in [NOTICE.md](NOTICE.md).
+Lyrics by the [LRCLIB](https://lrclib.net) and [lrc.red](https://lrc.red) communities. Small icons by [Phosphor](https://phosphoricons.com). Fonts and other parts are listed in [NOTICE.md](NOTICE.md).
 
 Wordplay is a fan project. It is not affiliated with or endorsed by Spotify, Spicetify, Google or Groq. Its code is under the [MIT License](LICENSE).

@@ -1,5 +1,5 @@
 import { hash } from "../engine/math.ts";
-import { PICTURES, PLAN_SCHEMA, type Plan, markLines, readPlan } from "../engine/plan.ts";
+import { PLAN_SCHEMA, type Plan, markLines, readPlan } from "../engine/plan.ts";
 import type { Analysis, Lyrics, StyleId, Track } from "../engine/types.ts";
 import { STYLES } from "../styles/index.ts";
 import { store } from "./spotify.ts";
@@ -28,9 +28,12 @@ export function readKey(raw: string): { service: Service } | { problem: string }
   return { problem: "That does not look like a key from Google AI Studio (AIza…) or Groq (gsk_…)." };
 }
 
-const SYSTEM = `You direct live lyric videos. A program inside Spotify shows a song's words on screen exactly as they are sung. You read the lyrics once and hand it a plan: which look each part of the song gets, and which few words act out their meaning.
+const SYSTEM = `You direct live lyric videos. A program inside Spotify shows a song's words on screen exactly as they are sung. You read the lyrics once and hand it a plan: which look each part of the song gets, what is painted behind the lines, and which few words act out their meaning.
 
 The looks:
+- story: painted scenes that show what the lines are about, with people, places and weather. This is the main look: it is the only one that can show what a song means.
+- stardust: words made of thousands of glowing specks that fly apart into the next line. Wonder, longing, big emotional hooks, slow builds.
+- comic: comic book panels with bursts. Swagger, jokes, action, playful rap.
 - blocks: huge 3D letters slamming over the album cover. Confident, loud, rap, anthems.
 - tower: every word adds a floor to a climbing tower. Fast flows, build-ups, obsession.
 - tunnel: words rush past out of the dark, one at a time. Night drives, longing, momentum.
@@ -45,11 +48,12 @@ The looks:
 
 How to plan:
 - Read for what the song means, not for its genre alone. A bright melody over bitter words is a bitter song.
-- Every song uses two or three looks. The verses share one. The hook gets a different one that hits harder or opens up, and keeps it each time it returns, so it feels like coming home. A bridge or a turn in the story may get a third. Pick looks that belong to the same world: rain with neon, torn with blocks, petals with doodle.
+- Every song uses two or three looks. The verses share one. The hook gets a different one that hits harder or opens up, and keeps it each time it returns, so it feels like coming home. A bridge or a turn in the story may get a third. Pick looks that belong to the same world: story with stardust, rain with neon, torn with blocks, petals with doodle, comic with cutout. Story is one of them in nearly every song, for the verses or for the hook, whichever has more to show. Leave it out only if the words are chants or sounds.
 - Sections follow the song's own structure, usually 4 to 10 of them.
 - Energy runs from 1 (barely moving) to 5 (everything moves). Let it rise and fall across the song, and save 5 for the peak.
 - Moments are the words worth pausing on: about one for every three lines, spread over the whole song, and never more than one in a line unless the line depends on it. Prefer images and turning points over filler. For a repeated hook, mark each repeat.
-- Give a word a picture only when the picture is what the word means here. "Fire" as praise is not a flame, and "bank" by a river is not money. The pictures are: ${PICTURES.join(", ")}.
+- Scenes are for the lines in story sections. Give a new scene every one or two lines, so a story section of ten lines has five to ten of them, starting with its first line. Each has a place and one thing to show there. Show what the line means to the singer, not the first noun in it. "You're my sunshine" is a couple in a field. "I'm drowning without you" is a person floating underwater. "Fire" as praise is not a flame. Set lost only when the thing shown is itself gone or remembered: in "we lost the fire", the campfire is lost.
+- Let the scenes tell one story: the same people move through places that follow on from each other. Move around: a song usually visits five or more different places, and the room is for one or two moments at most. Show a different thing nearly every time. Come back to the same scene when the hook returns. Use "none" when the empty place says more.
 - Use a colour on a moment only when the word names or strongly evokes it, and rarely.
 - The acts: slam lands hard, fall drops off the screen, rise floats up, shake trembles, grow swells, scatter breaks apart, wave sways, spin turns, whisper goes small and faint.
 - The lyrics may be in any language or script. Copy the word exactly as it is written in its line, without punctuation.
@@ -226,10 +230,10 @@ export class Director {
   private restUntil = 0;
 
   constructor() {
-    // Version 1.0 used a paid service. Do not leave its key lying around.
-    for (const old of ["ai-key", "ai-quality", "ai-limit", "ai-spent"]) store.drop(old);
+    // Version 1.0 used a paid service, so do not leave its key lying around. Plans from before 1.2 have no scenes, so songs are planned afresh.
+    for (const old of ["ai-key", "ai-quality", "ai-limit", "ai-spent", "plans"]) store.drop(old);
     try {
-      for (const [k, v] of JSON.parse(store.get("plans") ?? "[]")) if (typeof k === "string") this.plans.set(k, v);
+      for (const [k, v] of JSON.parse(store.get("scripts") ?? "[]")) if (typeof k === "string") this.plans.set(k, v);
     } catch {
       /* No saved plans. */
     }
@@ -289,7 +293,7 @@ export class Director {
     this.plans.delete(id);
     this.plans.set(id, { ...pack(r.plan), by: r.model });
     while (this.plans.size > KEEP) this.plans.delete(this.plans.keys().next().value!);
-    store.set("plans", JSON.stringify([...this.plans]));
+    store.set("scripts", JSON.stringify([...this.plans]));
   }
 }
 
@@ -299,7 +303,8 @@ export const pack = (p: Plan) => ({
   color: p.color,
   accent: p.accent,
   sections: p.sections.map((s) => ({ first_line: s.from + 1, style: s.style, energy: Math.round(s.energy * 4) + 1, is_hook: s.hook })),
-  moments: p.moments.map((m) => ({ line: m.line + 1, word: m.word, act: m.act, picture: m.picture, color: m.color })),
+  scenes: p.scenes.map((s) => ({ first_line: s.line + 1, place: s.place, show: s.show, lost: s.lost || undefined })),
+  moments: p.moments.map((m) => ({ line: m.line + 1, word: m.word, act: m.act, color: m.color })),
 });
 
 /** A readable copy of the plan, for sharing what worked and what did not. */
@@ -310,7 +315,8 @@ export function notes(track: Track, lyrics: Lyrics, plan: Plan, model: string): 
     `Idea: ${plan.note}`,
     `Colours: ${plan.color ?? "cover"} and ${plan.accent ?? "cover"}`,
     ...plan.sections.map((s) => `Lines ${s.from + 1} to ${s.to + 1}: ${STYLES[s.style].name}, energy ${Math.round(s.energy * 4) + 1}${s.hook ? ", hook" : ""}`),
-    `Words: ${plan.moments.map((m) => `${m.line + 1} ${m.word} (${[m.act, m.picture, m.color].filter(Boolean).join(", ")})`).join("; ")}`,
+    ...(plan.scenes.length ? [`Scenes: ${plan.scenes.map((s) => `${s.line + 1} ${s.place}, ${s.show ?? "empty"}${s.lost ? " (lost)" : ""}`).join("; ")}`] : []),
+    `Words: ${plan.moments.map((m) => `${m.line + 1} ${m.word} (${[m.act, m.color].filter(Boolean).join(", ")})`).join("; ")}`,
     `Words found: ${markLines(lyrics.lines, plan).found} of ${plan.moments.length}`,
   ];
   return lines.join("\n");

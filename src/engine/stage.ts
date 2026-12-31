@@ -1,7 +1,9 @@
 import { prog, smooth } from "./math.ts";
 import { STYLES } from "../styles/index.ts";
 import { loudAt, pulseAt } from "./analysis.ts";
-import { type Palette, steer } from "./color.ts";
+import { type Palette, lch, steer } from "./color.ts";
+import { GLOW, Post, cutFor } from "./post.ts";
+import { BRIGHT } from "./places.ts";
 import { sceneAt } from "./director.ts";
 import { loadFonts } from "./fonts.ts";
 import { Renderer } from "./renderer.ts";
@@ -25,7 +27,8 @@ export interface Clock {
 }
 
 const CALM = matchMedia("(prefers-reduced-motion: reduce)");
-const MAX_PIXELS = 2560 * 1440;
+const MAX_PIXELS = 2240 * 1260;
+const EARLY = 0.16;
 const MOTION: Record<Intensity, number> = { calm: 0.3, normal: 1, wild: 1.8 };
 
 /** A word like "blue" washes the picture in its colour until its phrase ends. */
@@ -43,12 +46,24 @@ function tint(pal: Palette, scene: Scene, t: number, steady: boolean): Palette {
   return out;
 }
 
+/** 1 as a heavy word lands, fading within a fifth of a second. Paper styles shake by themselves. */
+function hitAt(scene: Scene, t: number): number {
+  if (scene.style === "torn" || scene.style === "pixel" || scene.style === "doodle") return 0;
+  let hit = 0;
+  for (const shot of scene.shots) {
+    if (shot.start > t || shot.end < t) continue;
+    for (const w of shot.words) if (w.start <= t && w.weight > 0.45) hit = Math.max(hit, w.weight * Math.exp(-(t - w.start) * 11) * (w.act === "slam" ? 1.8 : 1));
+  }
+  return hit;
+}
+
 /** Owns the canvas and the frame loop. When stopped it holds no graphics memory at all. */
 export class Stage {
   readonly canvas = document.createElement("canvas");
   private readonly host: HTMLElement;
   private readonly clock: Clock;
   private r: Renderer | null = null;
+  private post: Post | null = null;
   private show: Show | null = null;
   private cover: TexImageSource | null = null;
   private raf = 0;
@@ -75,6 +90,7 @@ export class Stage {
       e.preventDefault();
       this.lost = true;
       this.r = null;
+      this.post = null;
     });
     this.canvas.addEventListener("webglcontextrestored", () => {
       this.lost = false;
@@ -160,26 +176,41 @@ export class Stage {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const k = Math.min(dpr, Math.sqrt(MAX_PIXELS / (box.width * box.height))) * this.quality;
     r.resize(Math.max(2, Math.round(box.width * k)), Math.max(2, Math.round(box.height * k)));
-    r.begin();
+    r.frame();
     r.flash = s.steady ? 0.15 : 1;
     // Lyrics can be nudged; the beat always stays with the sound.
     const at = t - s.delay;
-    const scene = sceneAt(s.edit, at);
-    STYLES[scene.style].draw({
-      r, scene,
-      t: at,
-      song: t,
-      edit: s.edit,
-      track: s.track,
-      pal: tint(s.palette, scene, at, s.steady),
-      analysis: s.analysis,
-      beat: pulseAt(s.analysis, t),
-      // Loudness jumps on every drum hit, so the steady setting follows its slow average instead.
-      loud: s.steady ? [-1.6, -0.8, 0, 0.8, 1.6].reduce((a, d) => a + loudAt(s.analysis, t + d) / 5, 0) : loudAt(s.analysis, t),
-      motion: MOTION[s.intensity] * (scene.energy === undefined ? 1 : 0.6 + 0.7 * scene.energy) * (CALM.matches ? 0.25 : 1),
-      steady: s.steady,
-    });
-    r.end();
+    const list = s.edit.scenes;
+    // A transition starts just before its scene does, so it is mostly over when the first word lands.
+    const scene = sceneAt(s.edit, at + EARLY);
+    const n = list.indexOf(scene);
+    const last = list[n - 1];
+    const base = MOTION[s.intensity] * (CALM.matches ? 0.25 : 1);
+    const beat = pulseAt(s.analysis, t);
+    // Loudness jumps on every drum hit, so the steady setting follows its slow average instead.
+    const loud = s.steady ? [-1.6, -0.8, 0, 0.8, 1.6].reduce((a, d) => a + loudAt(s.analysis, t + d) / 5, 0) : loudAt(s.analysis, t);
+    const paint = (sc: Scene, when: number) =>
+      STYLES[sc.style].draw({
+        r, beat, loud,
+        scene: sc,
+        t: when,
+        song: t,
+        edit: s.edit,
+        track: s.track,
+        pal: tint(s.palette, sc, when, s.steady),
+        analysis: s.analysis,
+        motion: base * (sc.energy === undefined ? 1 : 0.6 + 0.7 * sc.energy),
+        steady: s.steady,
+      });
+
+    const post = (this.post ??= new Post(r));
+    const { cut, seconds } = last && scene.start > 0 ? cutFor(last.style, scene.style, (s.edit.seed % 7) + n, s.steady) : { cut: "none" as const, seconds: 0 };
+    const p = seconds ? prog(at, scene.start - EARLY, seconds) : 1;
+    // The scene being left is held at its last moment, with its words still up.
+    if (p < 1) post.scene(0, () => paint(last!, Math.min(at, scene.start - 0.02)));
+    post.scene(1, () => paint(scene, at));
+    const accent = lch(0.86, 0.13, s.palette.h2);
+    post.present({ cut, p, seed: scene.seed, t, edge: accent, bloom: GLOW[scene.style] * (scene.style === "story" && BRIGHT.has(scene.shots[0]?.tableau?.place ?? "night") ? 0.22 : 1), hit: s.steady ? 0 : hitAt(scene, at) * Math.min(1.5, base) });
     this.warm(r, s.edit, at);
   }
 
@@ -207,6 +238,7 @@ export class Stage {
     this.watch.disconnect();
     this.r?.dispose();
     this.r = null;
+    this.post = null;
     this.canvas.remove();
   }
 }
