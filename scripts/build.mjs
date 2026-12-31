@@ -14,8 +14,7 @@ export const options = {
   legalComments: "none",
   loader: { ".woff2": "binary", ".css": "text" },
   define: { __VERSION__: JSON.stringify(version) },
-  banner: { js: `// NAME: Wordplay\n// VERSION: ${version}\n// DESCRIPTION: Live animated lyric edits inside Spotify.\n// https://github.com/Dyckduckgo/spicetify-wordplay\n// Contains the Anthropic SDK (Apache 2.0), js-yaml (MIT), Phosphor Icons (MIT) and OFL fonts. Full texts: THIRD-PARTY-LICENCES.txt.` },
-  alias: { standardwebhooks: "./src/stubs.ts" },
+  banner: { js: `// NAME: Wordplay\n// VERSION: ${version}\n// DESCRIPTION: Live animated lyric edits inside Spotify.\n// https://github.com/Dyckduckgo/spicetify-wordplay\n// Contains js-yaml (MIT), Phosphor Icons (MIT) and OFL fonts. Full texts: THIRD-PARTY-LICENCES.txt.` },
 };
 await build(options);
 const { size } = await import("node:fs").then((f) => f.statSync(new URL("../dist/wordplay.js", import.meta.url)));

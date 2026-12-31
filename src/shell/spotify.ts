@@ -45,6 +45,13 @@ export const store = {
       return null;
     }
   },
+  drop: (k: string) => {
+    try {
+      localStorage.removeItem(`wordplay:${k}`);
+    } catch {
+      /* Nothing stored, nothing to drop. */
+    }
+  },
   set: (k: string, v: string) => {
     try {
       localStorage.setItem(`wordplay:${k}`, v);

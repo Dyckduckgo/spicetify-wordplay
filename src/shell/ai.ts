@@ -1,17 +1,32 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { hash } from "../engine/math.ts";
-import { PLAN_SCHEMA, type Plan, markLines, readPlan } from "../engine/plan.ts";
+import { PICTURES, PLAN_SCHEMA, type Plan, markLines, readPlan } from "../engine/plan.ts";
 import type { Analysis, Lyrics, StyleId, Track } from "../engine/types.ts";
 import { STYLES } from "../styles/index.ts";
 import { store } from "./spotify.ts";
 
-export const MODELS = {
-  best: { id: "claude-opus-5-6", name: "Best", model: "Claude Opus 5.6", input: 4, output: 20, guess: "about 5¢ a song" },
-  good: { id: "claude-sonnet-5-6", name: "Good", model: "Claude Sonnet 5.6", input: 2, output: 10, guess: "about 3¢ a song" },
-  budget: { id: "claude-haiku-5-5", name: "Budget", model: "Claude Haiku 5.5", input: 0.1, output: 0.5, guess: "well under 1¢ a song" },
+/**
+ * Two services with a free plan, both speaking the same format. Free models are renamed and retired often, so each has a list:
+ * when one is gone the next is tried, and the one that worked is remembered.
+ */
+export const SERVICES = {
+  gemini: {
+    name: "Gemini",
+    url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    models: ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite", "gemini-flash-latest"],
+  },
+  groq: { name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"] },
 } as const;
-export type Quality = keyof typeof MODELS;
-export const LIMITS = [1, 2, 5, 10, 20, 50] as const;
+export type Service = keyof typeof SERVICES;
+
+/** Works out whose key was pasted, or says why it cannot be used. */
+export function readKey(raw: string): { service: Service } | { problem: string } {
+  const key = raw.trim();
+  if (/^gsk_\w{20,}$/.test(key)) return { service: "groq" };
+  if (/^(AIza|AQ\.)[\w.-]{20,}$/.test(key)) return { service: "gemini" };
+  if (/^xai-/.test(key)) return { problem: "That is a Grok key from xAI, which has no free plan. Groq, with a q, is a different company and does." };
+  if (/^sk-/.test(key)) return { problem: "That key is from a paid service. Use a free one from Google AI Studio or Groq." };
+  return { problem: "That does not look like a key from Google AI Studio (AIza…) or Groq (gsk_…)." };
+}
 
 const SYSTEM = `You direct live lyric videos. A program inside Spotify shows a song's words on screen exactly as they are sung. You read the lyrics once and hand it a plan: which look each part of the song gets, and which few words act out their meaning.
 
@@ -30,10 +45,11 @@ The looks:
 
 How to plan:
 - Read for what the song means, not for its genre alone. A bright melody over bitter words is a bitter song.
-- Sections follow the song's own structure. Most songs need 4 to 10 sections and 2 or 3 looks in total. The hook keeps the same look each time it returns, so it feels like coming home. Change the look for a bridge or a turn in the story only when the words turn too.
+- Every song uses two or three looks. The verses share one. The hook gets a different one that hits harder or opens up, and keeps it each time it returns, so it feels like coming home. A bridge or a turn in the story may get a third. Pick looks that belong to the same world: rain with neon, torn with blocks, petals with doodle.
+- Sections follow the song's own structure, usually 4 to 10 of them.
 - Energy runs from 1 (barely moving) to 5 (everything moves). Let it rise and fall across the song, and save 5 for the peak.
-- Moments are the words worth pausing on: roughly one for every two or three lines, and never more than one in a line unless the line depends on it. Prefer images and turning points over filler. For a repeated hook, mark each repeat.
-- Give a word a picture only when the picture is what the word means here. "Fire" as praise is not a flame, and "bank" by a river is not money.
+- Moments are the words worth pausing on: about one for every three lines, spread over the whole song, and never more than one in a line unless the line depends on it. Prefer images and turning points over filler. For a repeated hook, mark each repeat.
+- Give a word a picture only when the picture is what the word means here. "Fire" as praise is not a flame, and "bank" by a river is not money. The pictures are: ${PICTURES.join(", ")}.
 - Use a colour on a moment only when the word names or strongly evokes it, and rarely.
 - The acts: slam lands hard, fall drops off the screen, rise floats up, shake trembles, grow swells, scatter breaks apart, wave sways, spin turns, whisper goes small and faint.
 - The lyrics may be in any language or script. Copy the word exactly as it is written in its line, without punctuation.
@@ -47,7 +63,7 @@ export interface Brief {
   recent: readonly StyleId[];
 }
 
-/** Everything Claude is told about a song. */
+/** Everything the AI is told about a song. */
 export function describe(b: Brief): string {
   const pct = (v: number | undefined) => (v === undefined ? null : `${Math.round(v * 100)}%`);
   const a = b.analysis;
@@ -67,99 +83,151 @@ export function describe(b: Brief): string {
 /** Changes when the words or line breaks change, because a plan points at line numbers. */
 export const lyricsKey = (l: Lyrics) => hash(l.lines.map((x) => x.words.map((w) => w.text).join(" ")).join("\n")).toString(36);
 
-/** A problem worth showing. `stop` means trying again will not help until something is changed. */
+/** A problem worth showing. */
 export class DirectorError extends Error {
+  /** Trying again will not help until something is changed. */
   readonly stop: boolean;
-  constructor(message: string, stop = false) {
+  /** Seconds to leave the service alone. */
+  readonly rest: number;
+  constructor(message: string, o: { stop?: boolean; rest?: number } = {}) {
     super(message);
-    this.stop = stop;
+    this.stop = !!o.stop;
+    this.rest = o.rest ?? 0;
   }
 }
+const FELL_BACK = "so this song uses the built-in rules.";
 
-function explain(e: unknown, quality: Quality): DirectorError {
-  if (e instanceof DirectorError) return e;
-  const other = quality === "best" ? " You can also try another quality." : "";
-  if (e instanceof Anthropic.AuthenticationError) return new DirectorError("Claude did not accept this key. Check it, or make a new one.", true);
-  if (e instanceof Anthropic.PaymentRequiredError) return new DirectorError("Your Claude account has no credit left. Add some, then plan again.", true);
-  if (e instanceof Anthropic.PermissionDeniedError || e instanceof Anthropic.NotFoundError) return new DirectorError(`Your Claude account cannot use ${MODELS[quality].model}. Try another quality.`, true);
-  if (e instanceof Anthropic.RateLimitError) return new DirectorError("Claude is limiting requests, or you reached your account's spending limit. It will try again on a later song.");
-  if (e instanceof Anthropic.BadRequestError) return new DirectorError(`Claude rejected the request.${other}`, true);
-  if (e instanceof Anthropic.APIConnectionTimeoutError) return new DirectorError("Claude took too long, so this song uses the built-in rules.");
-  if (e instanceof Anthropic.APIConnectionError) return new DirectorError("Could not reach Claude. Check your connection.");
-  if (e instanceof Anthropic.APIError) return new DirectorError("Claude is having trouble right now. It will try again on a later song.");
-  return new DirectorError("The plan could not be made, so this song uses the built-in rules.");
+interface Reply {
+  status: number;
+  body: any;
+  error: any;
+  /** Seconds the service asked us to wait. */
+  wait: number;
+}
+
+/** `strict` asks the service to enforce the format. Without it the prompt alone describes the answer. */
+async function request(url: string, model: string, key: string, song: string, strict: boolean, signal: AbortSignal): Promise<Reply> {
+  const system = strict ? SYSTEM : `${SYSTEM}\n\nAnswer with one JSON object and nothing else. It must follow this JSON Schema:\n${JSON.stringify(PLAN_SCHEMA)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "system", content: system }, { role: "user", content: song }],
+      max_completion_tokens: 4000,
+      ...(strict ? { reasoning_effort: "low", response_format: { type: "json_schema", json_schema: { name: "edit_plan", strict: true, schema: PLAN_SCHEMA } } } : { response_format: { type: "json_object" } }),
+    }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
+  });
+  const body = await res.json().catch(() => null);
+  // Google wraps its errors in a list.
+  const error = (Array.isArray(body) ? body[0] : body)?.error;
+  return { status: res.status, body, error, wait: Number(res.headers.get("retry-after")) || waitIn(error) };
+}
+/** Browsers often hide the waiting time in the headers, but both services repeat it in the error: "retry in 1m7.5s". */
+function waitIn(error: any): number {
+  const hint = error?.details?.find?.((d: any) => d?.retryDelay)?.retryDelay ?? String(error?.message ?? "").match(/(?:try again|retry) in ([\dhms.]+)/i)?.[1] ?? "";
+  const part = (unit: string) => Number(String(hint).match(new RegExp(`([\\d.]+)${unit}(?![a-z])`))?.[1]) || 0;
+  return part("h") * 3600 + part("m") * 60 + part("s");
+}
+
+/** The text of an answer, or whether the service declined to give one. */
+function answerOf(body: any): { text: string; refused: boolean } {
+  const c = body?.choices?.[0];
+  const why = String(c?.finish_reason ?? "stop").toLowerCase();
+  const done = why === "stop" || why === "end_turn";
+  return { text: done && typeof c?.message?.content === "string" ? c.message.content : "", refused: /filter|safety|prohibited|recitation|blocklist/.test(why) };
+}
+
+/** Finds the JSON even if a model wrapped it in a code block or a sentence. */
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  } catch {
+    return null;
+  }
 }
 
 export interface Result {
   plan: Plan;
-  /** US dollars, from the tokens Claude reports. */
-  cost: number;
+  model: string;
+  /** An earlier model on the list no longer exists, so start with this one next time. */
+  moved?: boolean;
 }
 
-/** Asks Claude once for a plan. `onCost` is told about money spent even when the answer turns out unusable. */
-export async function askClaude(b: Brief, key: string, quality: Quality, signal: AbortSignal, onCost: (usd: number) => void): Promise<Result> {
-  const m = MODELS[quality];
-  // The key belongs to the person listening and never leaves their computer except to Claude itself.
-  const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, timeout: 60_000, maxRetries: 1 });
-  let cost = 0;
-  try {
-    const res = await client.beta.messages.create(
-      {
-        model: m.id,
-        max_tokens: 8000,
-        system: SYSTEM,
-        messages: [{ role: "user", content: describe(b) }],
-        output_config: { effort: "low", format: { type: "json_schema", schema: PLAN_SCHEMA } },
-        // If a safety check declines a song, another Claude model gets a try in the same request. Haiku has no such stand-in.
-        ...(quality === "budget" ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
-      },
-      { signal },
-    );
-    const u = res.usage;
-    cost = ((u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)) * m.input + u.output_tokens * m.output) / 1e6;
-    onCost(cost);
-    if (res.stop_reason === "refusal") throw new DirectorError("Claude declined to plan this song, so it uses the built-in rules.");
-    if (res.stop_reason !== "end_turn") throw new DirectorError("Claude's plan came back incomplete, so this song uses the built-in rules.");
-    const text = res.content.findLast((c) => c.type === "text");
-    let data: unknown = null;
-    try {
-      data = JSON.parse(text?.type === "text" ? text.text : "");
-    } catch {
-      /* Handled just below, with every other unusable answer. */
+/** Asks for one plan, moving on to the next model, or to a looser format, only when that can help. */
+export const forTests = { waitIn };
+export async function askForPlan(b: Brief, service: Service, key: string, first: string | null, signal: AbortSignal): Promise<Result> {
+  const { name, models, url } = SERVICES[service];
+  const song = describe(b);
+  const list = [...new Set([...(first && (models as readonly string[]).includes(first) ? [first] : []), ...models])];
+  let unusable = false;
+  let gone = 0;
+  let busy = false;
+  for (const model of list) {
+    for (const strict of [true, false]) {
+      let r: Reply;
+      try {
+        r = await request(url, model, key, song, strict, signal);
+      } catch (e) {
+        if (signal.aborted) throw e;
+        throw new DirectorError((e as Error)?.name === "TimeoutError" ? `${name} took too long, ${FELL_BACK}` : `Could not reach ${name}. Check your connection.`);
+      }
+      if (r.status === 200) {
+        const got = answerOf(r.body);
+        if (got.refused) throw new DirectorError(`${name} declined to plan this song, ${FELL_BACK}`);
+        const plan = readPlan(parse(got.text), b.lyrics.lines.length);
+        if (plan) return { plan, model, moved: gone > 0 };
+        unusable = true;
+        // One looser try with the same model, then give up on this song: free requests are limited.
+        if (strict) continue;
+        throw new DirectorError(`${name}'s plan could not be used, ${FELL_BACK}`);
+      }
+      const { error } = r;
+      // Groq rejects a whole answer over one wrong value, but hands it back. Reading drops the bad value and keeps the rest.
+      const nearly = typeof error?.failed_generation === "string" ? readPlan(parse(error.failed_generation), b.lyrics.lines.length) : null;
+      if (nearly) return { plan: nearly, model, moved: gone > 0 };
+      const code = `${error?.status ?? ""} ${error?.code ?? ""} ${error?.type ?? ""} ${error?.details?.map?.((d: any) => d?.reason).join(" ") ?? ""}`;
+      // Codes only: an error's text can repeat parts of the request.
+      console.warn(`[wordplay] ${name} ${model}: ${r.status} ${code.trim()}`);
+      // Google has no code of its own for a bad key on this address, only this sentence.
+      if (r.status === 401 || /API_KEY_INVALID|invalid_api_key/.test(code) || /valid API key|API key (not valid|expired)/i.test(String(error?.message))) throw new DirectorError(`${name} did not accept this key. Check it, or make a new one.`, { stop: true });
+      if (r.status === 429) {
+        const soon = r.wait > 0 && r.wait < 90;
+        throw new DirectorError(soon ? `${name} asked for a short break.` : `Your free ${name} limit is used up for now. It will try again later.`, { rest: soon ? r.wait + 2 : Math.max(r.wait, 1800) });
+      }
+      if (r.status === 404 || /model_not_found|model_decommissioned|model_not_active/.test(code)) {
+        gone++;
+        break;
+      }
+      // Free models are often overloaded, but rarely all at once.
+      if (r.status >= 500) {
+        busy = true;
+        break;
+      }
+      if (r.status === 403 || /FAILED_PRECONDITION/.test(code)) throw new DirectorError(`${name} does not allow this key here. In some countries it needs a paid plan${service === "gemini" ? ", so try a free Groq key instead" : ""}.`, { stop: true });
+      if (r.status === 413) throw new DirectorError(`This song is too long for ${name}'s free plan, ${FELL_BACK}`);
+      // Anything else is most likely the strict format, which some free models handle badly.
+      if (!strict) throw new DirectorError(`${name} rejected the request, ${FELL_BACK}`);
     }
-    const plan = readPlan(data, b.lyrics.lines.length);
-    if (!plan) throw new DirectorError("Claude's plan could not be used, so this song uses the built-in rules.");
-    if (plan.moments.length > 3 && markLines(b.lyrics.lines, plan).found < plan.moments.length / 3) {
-      console.warn("[wordplay] most of the planned words were not found in the lyrics");
-    }
-    return { plan, cost };
-  } catch (e) {
-    if (signal.aborted) throw e;
-    // Status and type only: an error object can carry request details.
-    if (e instanceof Anthropic.APIError) console.warn(`[wordplay] Claude: ${e.status ?? "no answer"} ${e.type ?? ""}`);
-    throw explain(e, quality);
   }
+  if (busy) throw new DirectorError(`${name} is busy right now. It will try again in a minute.`, { rest: 60 });
+  throw new DirectorError(unusable ? `${name}'s plan could not be used, ${FELL_BACK}` : `None of the free ${name} models Wordplay knows are available any more. Look for an update.`, { stop: !unusable });
 }
 
 const KEEP = 300;
-/** The AI switch, the key, what has been spent, and finished plans. */
+/** The AI switch, the key, and finished plans. */
 export class Director {
   on = store.get("ai") === "1";
-  quality: Quality = ((q) => (q && q in MODELS && Object.hasOwn(MODELS, q) ? (q as Quality) : "best"))(store.get("ai-quality"));
-  limit: number = ((n) => (LIMITS.includes(n as 1) ? n : 2))(Number(store.get("ai-limit")));
-  private month = "";
-  private usd = 0;
-  songs = 0;
-  /** Song id + lyrics -> plan in Claude's own format, oldest first. */
+  /** Service id -> the model that answered last. */
+  private model = store.get("ai-model");
+  /** Song id + lyrics -> plan in the AI's own format, oldest first. */
   private readonly plans = new Map<string, unknown>();
+  private restUntil = 0;
 
   constructor() {
-    try {
-      const [month, usd, songs] = JSON.parse(store.get("ai-spent") ?? "[]");
-      if (typeof month === "string" && Number.isFinite(usd) && usd >= 0) [this.month, this.usd, this.songs] = [month, usd, Number(songs) || 0];
-    } catch {
-      /* Start counting again. */
-    }
+    // Version 1.0 used a paid service. Do not leave its key lying around.
+    for (const old of ["ai-key", "ai-quality", "ai-limit", "ai-spent"]) store.drop(old);
     try {
       for (const [k, v] of JSON.parse(store.get("plans") ?? "[]")) if (typeof k === "string") this.plans.set(k, v);
     } catch {
@@ -168,38 +236,40 @@ export class Director {
   }
 
   get key() {
-    return store.get("ai-key") ?? "";
+    return store.get("ai-free-key") ?? "";
+  }
+  get service(): Service | null {
+    const r = readKey(this.key);
+    return "service" in r ? r.service : null;
   }
   setKey(v: string) {
-    store.set("ai-key", v);
+    if (v) store.set("ai-free-key", v.trim());
+    else store.drop("ai-free-key");
+    this.restUntil = 0;
   }
   setOn(v: boolean) {
     this.on = v;
     store.set("ai", v ? "1" : "0");
   }
-  setQuality(v: Quality) {
-    this.quality = v;
-    store.set("ai-quality", v);
-  }
-  stepLimit(by: number) {
-    const i = LIMITS.indexOf(this.limit as 1) + by;
-    this.limit = LIMITS[Math.max(0, Math.min(LIMITS.length - 1, i))]!;
-    store.set("ai-limit", String(this.limit));
-  }
 
-  /** This calendar month, in dollars. */
-  get spent() {
-    const now = new Date().toISOString().slice(0, 7);
-    if (this.month !== now) [this.month, this.usd, this.songs] = [now, 0, 0];
-    return this.usd;
+  get resting() {
+    return performance.now() < this.restUntil;
   }
-  spend(usd: number) {
-    this.usd = this.spent + usd;
-    this.songs++;
-    store.set("ai-spent", JSON.stringify([this.month, Number(this.usd.toFixed(6)), this.songs]));
-  }
-  get full() {
-    return this.spent >= this.limit;
+  async plan(b: Brief, signal: AbortSignal): Promise<Result> {
+    const { service } = this;
+    if (!service) throw new DirectorError("There is no key yet.", { stop: true });
+    try {
+      const r = await askForPlan(b, service, this.key, this.model, signal);
+      if (r.moved && r.model !== this.model) {
+        this.model = r.model;
+        store.set("ai-model", r.model);
+      }
+      this.save(b.track, b.lyrics, r);
+      return r;
+    } catch (e) {
+      if (e instanceof DirectorError && e.rest) this.restUntil = performance.now() + e.rest * 1000;
+      throw e;
+    }
   }
 
   private id(track: Track, lyrics: Lyrics) {
@@ -209,23 +279,21 @@ export class Director {
     const raw = this.plans.get(this.id(track, lyrics));
     return raw ? readPlan(raw, lyrics.lines.length) : null;
   }
-  save(track: Track, lyrics: Lyrics, plan: Plan) {
+  /** Which model planned a song. */
+  author(track: Track, lyrics: Lyrics): string {
+    const by = (this.plans.get(this.id(track, lyrics)) as any)?.by;
+    return typeof by === "string" ? by.slice(0, 60) : "an earlier version";
+  }
+  save(track: Track, lyrics: Lyrics, r: Result) {
     const id = this.id(track, lyrics);
     this.plans.delete(id);
-    this.plans.set(id, pack(plan));
-    this.write();
-  }
-  forget(track: Track, lyrics: Lyrics) {
-    this.plans.delete(this.id(track, lyrics));
-    this.write();
-  }
-  private write() {
+    this.plans.set(id, { ...pack(r.plan), by: r.model });
     while (this.plans.size > KEEP) this.plans.delete(this.plans.keys().next().value!);
     store.set("plans", JSON.stringify([...this.plans]));
   }
 }
 
-/** Back to the format Claude answers in, so saved plans go through the same check as fresh ones. */
+/** Back to the format the AI answers in, so saved plans go through the same check as fresh ones. */
 export const pack = (p: Plan) => ({
   note: p.note,
   color: p.color,
@@ -235,9 +303,9 @@ export const pack = (p: Plan) => ({
 });
 
 /** A readable copy of the plan, for sharing what worked and what did not. */
-export function notes(track: Track, lyrics: Lyrics, plan: Plan, quality: Quality): string {
+export function notes(track: Track, lyrics: Lyrics, plan: Plan, model: string): string {
   const lines = [
-    `Wordplay ${__VERSION__}, ${MODELS[quality].model}`,
+    `Wordplay ${__VERSION__}, ${model}`,
     `${track.title}, ${track.artist} (${lyrics.source}, ${lyrics.lines.length} lines)`,
     `Idea: ${plan.note}`,
     `Colours: ${plan.color ?? "cover"} and ${plan.accent ?? "cover"}`,

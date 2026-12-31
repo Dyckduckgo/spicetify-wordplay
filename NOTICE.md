@@ -3,7 +3,6 @@
 | Part | Used for | Licence |
 |---|---|---|
 | [Phosphor Icons](https://github.com/phosphor-icons/core), © 2023 Phosphor Icons | The pictures that words turn into | MIT |
-| [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript), © Anthropic, PBC | Talking to Claude for the AI director | Apache 2.0 (older parts MIT) |
 | [js-yaml](https://github.com/nodeca/js-yaml), © 2011–2015 Vitaly Puzrin | Reading word-timed lyric files | MIT |
 | [Archivo Black](https://github.com/Omnibus-Type/ArchivoBlack) | Cover blocks | SIL OFL 1.1 |
 | [Abril Fatface](https://fonts.google.com/specimen/Abril+Fatface) | Word tower | SIL OFL 1.1 |

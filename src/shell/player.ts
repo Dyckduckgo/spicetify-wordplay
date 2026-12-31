@@ -6,7 +6,7 @@ import { type Clock, Stage } from "../engine/stage.ts";
 import type { Analysis, Edit, Intensity, Lyrics, StyleId, Track } from "../engine/types.ts";
 import { buildAnalysis } from "../engine/analysis.ts";
 import { STYLES } from "../styles/index.ts";
-import { Director, DirectorError, MODELS, type Quality, askClaude, notes } from "./ai.ts";
+import { Director, DirectorError, SERVICES, notes, readKey } from "./ai.ts";
 import css from "./player.css";
 import { INTENSITIES, type Lock, Settings } from "./settings.ts";
 import { findAnalysis, findGenres, findLyrics, loadCover, pixels } from "./sources.ts";
@@ -46,7 +46,7 @@ function study(t: Track): Promise<Song> {
   return p;
 }
 
-/** Skipping through songs should cost nothing, so a song must play this long before Claude is asked. */
+/** Free plans allow a limited number of requests a day, so skipped songs should not use any. */
 const SETTLE_MS = 5000;
 /** Plan the next song this close to the end of the current one. */
 const AHEAD_S = 40;
@@ -63,7 +63,7 @@ export class Player {
   private readonly ai = new Director();
   private plan: Plan | null = null;
   private readonly asking = new Map<string, AbortController>();
-  /** Set when asking again cannot help until the key, quality or account changes. */
+  /** Set when asking again cannot help until the key changes. */
   private aiStopped = false;
   private aiNote = "";
   private startedAt = 0;
@@ -109,20 +109,18 @@ export class Player {
           <div class="wp-row wp-ver"><span></span><button data-do="original">Back to original</button></div>
           <button class="wp-switch" role="switch" data-ai="on"><span>AI director</span><i></i></button>
           <div class="wp-ai">
-            <p class="wp-hint">Claude reads each song's lyrics once and plans its edit. Finished plans are saved, so a song is only paid for once.</p>
+            <p class="wp-hint">An AI reads each song's lyrics once and plans its edit. Finished plans are saved.</p>
             <form class="wp-setup">
-              <p class="wp-hint">You need your own Claude API key from <a href="https://platform.claude.com" target="_blank" rel="noopener">platform.claude.com</a>. It is billed to you, separately from any Claude subscription. The key is stored in Spotify on this computer, where your other Spicetify extensions could read it, so make one just for this with a low spending limit.</p>
-              <input type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Claude API key">
+              <p class="wp-hint">It is free with your own key from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> or <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq</a>. In the EU, EEA, UK or Switzerland, use Groq: Google only allows paid keys in apps there.</p>
+              <input type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key" aria-label="Google AI Studio or Groq key">
               <button type="submit">Save key</button>
               <p class="wp-hint wp-keymsg" role="alert"></p>
+              <p class="wp-hint">The lyrics, title and artist go to the service you choose. Google may use what free keys send to improve its products. Your key is stored in Spotify on this computer, where your other Spicetify extensions could read it.</p>
             </form>
             <div class="wp-ready">
-              <div class="wp-seg" role="group" aria-label="Quality">${(Object.keys(MODELS) as Quality[]).map((q) => `<button data-quality="${q}">${MODELS[q].name}</button>`).join("")}</div>
-              <p class="wp-hint wp-cost"></p>
               <p class="wp-idea" role="status"></p>
               <div class="wp-row"><button data-ai="again">Plan this song again</button><button data-ai="copy">Copy notes</button></div>
-              <div class="wp-seg wp-limit" role="group" aria-label="Monthly limit"><button data-limit="-1" aria-label="Lower the monthly limit">Less</button><output></output><button data-limit="1" aria-label="Raise the monthly limit">More</button></div>
-              <p class="wp-hint wp-spent"></p>
+              <p class="wp-hint wp-by"></p>
               <button class="wp-plain" data-ai="forget">Remove key</button>
             </div>
           </div>
@@ -245,19 +243,12 @@ export class Player {
       opener.setAttribute("aria-expanded", String(open));
     };
     root.addEventListener("click", (e) => {
-      const el = (e.target as Element).closest<HTMLElement>("[data-do],[data-style],[data-intensity],[data-nudge],[data-ai],[data-quality],[data-limit],.wp-line");
+      const el = (e.target as Element).closest<HTMLElement>("[data-do],[data-style],[data-intensity],[data-nudge],[data-ai],.wp-line");
       if (!el) return (e.target as Element).closest(".wp-menu") ? undefined : setMenu(false);
       // Choices apply behind the open menu, so different ones can be tried in a row.
       if (el.dataset.style) return this.apply(() => this.set.setStyle(el.dataset.style as Lock));
       if (el.dataset.intensity) return this.apply(() => this.set.setIntensity(el.dataset.intensity as Intensity));
       if (el.dataset.ai) return this.aiAction(el.dataset.ai);
-      if (el.dataset.quality) {
-        this.ai.setQuality(el.dataset.quality as Quality);
-        this.aiStopped = false;
-        this.aiNote = "";
-        return this.apply(() => this.consider());
-      }
-      if (el.dataset.limit) return this.apply(() => (this.ai.stepLimit(Number(el.dataset.limit)), this.consider()));
       const id = this.track?.id;
       if (el.dataset.nudge) return id && this.apply(() => this.set.nudge(id, Number(el.dataset.nudge)));
       if (el.classList.contains("wp-line")) {
@@ -391,7 +382,7 @@ export class Player {
     return edit;
   }
 
-  /** The cover's colours, unless Claude chose others. */
+  /** The cover's colours, unless the AI chose others. */
   private colours(p: Palette): Palette {
     const { color, accent } = this.plan ?? {};
     if (!color && !accent) return p;
@@ -418,7 +409,7 @@ export class Player {
       this.aiStopped = false;
       void this.ask(track, song, true);
     } else if (what === "copy" && track && song?.lyrics && this.plan) {
-      const text = notes(track, song.lyrics, this.plan, ai.quality);
+      const text = notes(track, song.lyrics, this.plan, ai.author(track, song.lyrics));
       const done = () => this.note("Notes copied.");
       const native = S().Platform?.ClipboardAPI?.copy;
       if (native) Promise.resolve(S().Platform.ClipboardAPI.copy(text)).then(done, () => this.note("Could not copy the notes."));
@@ -430,8 +421,8 @@ export class Player {
     const input = form.querySelector("input")!;
     const say = form.querySelector(".wp-keymsg")!;
     const key = input.value.trim();
-    if (key.startsWith("sk-ant-admin")) say.textContent = "That is an admin key. Make a normal API key instead.";
-    else if (!/^sk-ant-[\w-]{20,}$/.test(key)) say.textContent = "That does not look like a Claude API key. They start with sk-ant-.";
+    const found = readKey(key);
+    if ("problem" in found) say.textContent = found.problem;
     else {
       this.ai.setKey(key);
       input.value = "";
@@ -441,15 +432,19 @@ export class Player {
     }
   }
 
-  /** Runs every second: decides whether a song is worth asking Claude about right now. */
+  /** Runs every second: decides whether a song is worth a request right now. */
   private consider() {
     const { ai, track, song } = this;
-    if (!ai.on || !ai.key || this.aiStopped || ai.full || !track || !this.root) return;
+    if (!ai.on || !ai.key || this.aiStopped || ai.resting || !track || !this.root) return;
     if (song?.lyrics && !this.plan && performance.now() - this.startedAt > SETTLE_MS && S().Player.isPlaying()) void this.ask(track, song);
     const p = S().Player;
     const left = (p.getDuration() - p.getProgress()) / 1000;
     const next = nextTrack();
     if (left < AHEAD_S && next && next.uri !== track.uri && songs.has(next.uri)) void study(next).then((s) => this.ask(next, s), () => {});
+  }
+
+  private serviceName() {
+    return this.ai.service ? SERVICES[this.ai.service].name : "The AI";
   }
 
   private readonly asked = new Set<string>();
@@ -460,22 +455,17 @@ export class Player {
     const now = () => this.track?.uri === t.uri && !!this.root;
     if (!ai.key || !lyrics || lyrics.sync === "none" || this.asking.has(t.uri)) return;
     if (!again && (this.asked.has(t.uri) || ai.saved(t, lyrics))) return;
-    if (ai.full) {
-      if (now()) this.labels(this.main);
-      return;
-    }
     // One try per song: a failure is not repeated every second.
     this.asked.add(t.uri);
     const stop = new AbortController();
     this.asking.set(t.uri, stop);
     if (now()) {
-      this.aiNote = "Claude is reading the lyrics…";
+      this.aiNote = `${this.serviceName()} is reading the lyrics…`;
       this.labels(this.main);
     }
     try {
       const recent = this.recent.filter((r) => r.uri !== t.uri).map((r) => r.style);
-      const { plan } = await askClaude({ track: t, lyrics, analysis: song.analysis, genres: song.genres, recent }, ai.key, ai.quality, stop.signal, (usd) => ai.spend(usd));
-      ai.save(t, lyrics, plan);
+      const { plan } = await ai.plan({ track: t, lyrics, analysis: song.analysis, genres: song.genres, recent }, stop.signal);
       if (!now() || !ai.on) return;
       // Let the line being sung finish before the look changes.
       await sleep(this.lineLeft(lyrics) * 1000);
@@ -483,13 +473,15 @@ export class Player {
       this.plan = plan;
       this.aiNote = "";
       this.perform();
-      this.note(`Claude: ${plan.note}`, 6000);
+      this.note(plan.note, 6000);
     } catch (e) {
       if (stop.signal.aborted) {
         this.asked.delete(t.uri);
         return;
       }
       if (e instanceof DirectorError && e.stop) this.aiStopped = true;
+      // After a break the same song may be asked about again.
+      if (e instanceof DirectorError && e.rest) this.asked.delete(t.uri);
       if (now()) {
         this.aiNote = e instanceof Error ? e.message : String(e);
         this.labels(this.main);
@@ -516,7 +508,7 @@ export class Player {
     const id = this.track?.id ?? "";
     const auto = set.style === "auto";
     const name = main && main !== "pulse" ? STYLES[main].name : "";
-    root.querySelector(".wp-name")!.textContent = auto && this.directed ? "Directed by Claude" : auto ? (name ? `Auto: ${name}` : "Auto") : STYLES[set.style as StyleId].name;
+    root.querySelector(".wp-name")!.textContent = auto && this.directed ? "Directed by AI" : auto ? (name ? `Auto: ${name}` : "Auto") : STYLES[set.style as StyleId].name;
     const press = (sel: string, on: (el: HTMLElement) => boolean) => root.querySelectorAll<HTMLElement>(sel).forEach((el) => el.setAttribute("aria-pressed", String(on(el))));
     press("[data-style]", (el) => el.dataset.style === set.style);
     press("[data-intensity]", (el) => el.dataset.intensity === set.intensity);
@@ -535,19 +527,14 @@ export class Player {
     show(".wp-ai", ai.on);
     show(".wp-setup", !ai.key);
     show(".wp-ready", !!ai.key);
-    press("[data-quality]", (el) => el.dataset.quality === ai.quality);
-    const m = MODELS[ai.quality];
-    root.querySelector(".wp-cost")!.textContent = `${m.model}, estimated at ${m.guess}.`;
     root.querySelector(".wp-idea")!.textContent =
-      this.aiNote || (this.plan ? `“${this.plan.note}”${remix ? " This remix keeps Claude's words and colours but picks its own looks." : ""}` : ai.full ? "Paused: this month's limit is reached." : song && !lyr ? "This song has no synced lyrics to read." : "Claude reads a song once it has played for a few seconds.");
+      this.aiNote || (this.plan ? `“${this.plan.note}”${remix ? " This remix keeps the plan's words and colours but picks its own looks." : ""}` : song && !lyr ? "This song has no synced lyrics to read." : "A song is read once it has played for a few seconds.");
+    root.querySelector(".wp-by")!.textContent = this.plan && this.track && song?.lyrics ? `Planned by ${ai.author(this.track, song.lyrics)}.` : ai.service ? `Using your free ${this.serviceName()} key.` : "";
     show(".wp-ready .wp-row", lyr);
     const again = root.querySelector<HTMLButtonElement>("[data-ai=again]")!;
-    again.disabled = this.asking.has(this.track?.uri ?? "") || ai.full;
+    again.disabled = this.asking.has(this.track?.uri ?? "");
     again.textContent = this.plan ? "Plan this song again" : "Plan this song now";
     show("[data-ai=copy]", !!this.plan);
-    root.querySelector(".wp-limit output")!.textContent = `$${ai.limit} a month`;
-    const usd = ai.spent;
-    root.querySelector(".wp-spent")!.textContent = `Spent this month: ${usd && usd < 0.01 ? "under $0.01" : `$${usd.toFixed(2)}`} on ${ai.songs} ${ai.songs === 1 ? "song" : "songs"}. Counted by Wordplay from Claude's token reports, so your bill is the exact figure.`;
     const words = { word: "word by word", line: "line by line", none: "not synced" };
     const beat = { analysis: "real beats from Spotify", tempo: "tempo from Spotify", guess: "estimated" };
     root.querySelector(".wp-info")!.textContent = song

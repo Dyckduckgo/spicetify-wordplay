@@ -244,6 +244,13 @@ test("plan: nonsense is refused or repaired, never trusted", () => {
   assert.equal(p.color, undefined);
   assert.ok(p.moments.length <= 80 && p.moments.every((m) => m.word === "first"));
 });
+test("plan: a hook always gets a look of its own", () => {
+  const same = (o: object) => readPlan(answer({ sections: [{ first_line: 1, style: "rain", energy: 2, is_hook: false }, { first_line: 3, style: "rain", energy: 5, is_hook: true }], ...o }), 8)!.sections.map((s) => s.style);
+  assert.deepEqual(same({ hook_look: "laser" }), ["rain", "laser"]);
+  assert.deepEqual(same({ hook_look: "rain" }), ["rain", "neon"]);
+  assert.deepEqual(same({}), ["rain", "neon"]);
+  assert.deepEqual(readPlan(answer({ sections: [{ first_line: 1, style: "rain", energy: 2, is_hook: false }] }), 8)!.sections.map((s) => s.style), ["rain"], "no hook, nothing to lift");
+});
 test("plan: the edit follows it, keeps every word, and gives way to the listener's own choices", () => {
   const lyrics = buildLyrics(song(), "x", 120);
   const plan = readPlan(answer(), 8);
@@ -290,10 +297,10 @@ test("acting: every act gives sane numbers for any word, at any time", () => {
     assert.ok((early.alpha ?? 1) > 0.5 && Math.abs(early.y ?? 0) < 0.6, act);
   }
 });
-test("AI settings: request text, spending by month, saved plans and damaged storage", async () => {
-  const disk = new Map<string, string>();
-  Object.assign(globalThis, { __VERSION__: "test", localStorage: { getItem: (k: string) => disk.get(k) ?? null, setItem: (k: string, v: string) => void disk.set(k, v) } });
-  const { Director, describe, notes } = await import("../src/shell/ai.ts");
+test("AI settings: request text, whose key it is, saved plans, old secrets removed, damaged storage", async () => {
+  const disk = new Map<string, string>([["wordplay:ai-key", "sk-ant-old"], ["wordplay:ai-spent", "[]"]]);
+  Object.assign(globalThis, { __VERSION__: "test", localStorage: { getItem: (k: string) => disk.get(k) ?? null, setItem: (k: string, v: string) => void disk.set(k, v), removeItem: (k: string) => void disk.delete(k) } });
+  const { Director, describe, notes, readKey } = await import("../src/shell/ai.ts");
   const lyrics = buildLyrics([...song(), { text: "last one (fading out)", start: 90 }], "x", 120);
   const text = describe({ track: track(), lyrics, analysis: buildAnalysis(null, { tempo: 97, energy: 0.4 }, lyrics, 120), genres: ["soul"], recent: ["neon"] });
   assert.match(text, /^1 \[0:10\] first line goes here$/m);
@@ -301,32 +308,41 @@ test("AI settings: request text, spending by month, saved plans and damaged stor
   assert.match(text, /Tempo: 97 bpm/);
   assert.doesNotMatch(text, /undefined|NaN|null/);
 
+  assert.deepEqual(readKey(` gsk_${"a1B2".repeat(13)} `), { service: "groq" });
+  assert.deepEqual(readKey(`AIza${"b-_C".repeat(9)}`), { service: "gemini" });
+  assert.deepEqual(readKey(`AQ.Ab8${"x_-9".repeat(10)}`), { service: "gemini" });
+  const problem = (k: string) => (readKey(k) as { problem: string }).problem;
+  assert.match(problem("xai-abcdefghijklmnopqrstuvwxyz"), /Groq, with a q/);
+  assert.match(problem("sk-ant-api03-abcdefghijklmnop"), /paid service/);
+  for (const k of ["", "hello", "gsk_", "AIza short"]) assert.match(problem(k), /does not look like/);
+
+  const { waitIn } = (await import("../src/shell/ai.ts")).forTests;
+  assert.equal(waitIn({ message: "Please try again in 7.66s. Need more?" }), 7.66);
+  assert.equal(waitIn({ message: "Please retry in 1h2m3s." }), 3723);
+  assert.equal(waitIn({ message: "try again in 450ms" }), 0);
+  assert.equal(waitIn({ details: [{ retryDelay: "31s" }] }), 31);
+  assert.equal(waitIn(null), 0);
+
   let d = new Director();
-  assert.deepEqual([d.on, d.key, d.quality, d.limit, d.spent, d.full], [false, "", "best", 2, 0, false], "off, with no key, until asked for");
-  d.spend(1.5);
-  d.spend(0.6);
-  d = new Director();
-  near(d.spent, 2.1);
-  assert.equal(d.full, true);
-  d.stepLimit(1);
-  assert.deepEqual([d.limit, d.full], [5, false]);
-  for (let i = 0; i < 20; i++) d.stepLimit(1);
-  assert.equal(d.limit, 50);
-  disk.set("wordplay:ai-spent", JSON.stringify(["2020-01", 40, 9]));
-  assert.deepEqual([new Director().spent, new Director().full], [0, false], "a new month starts at zero");
+  assert.deepEqual([d.on, d.key, d.service, d.resting], [false, "", null, false], "off, with no key, until asked for");
+  assert.deepEqual([...disk.keys()], [], "the key from the paid version is gone");
+  d.setKey(`gsk_${"a".repeat(40)}`);
+  assert.equal(new Director().service, "groq");
+  d.setKey("");
+  assert.equal(disk.has("wordplay:ai-free-key"), false);
 
   const plan = readPlan(answer(), lyrics.lines.length)!;
-  d.save(track(), lyrics, plan);
-  assert.deepEqual(new Director().saved(track(), lyrics), plan, "a saved plan comes back exactly");
-  assert.equal(new Director().saved(track(), buildLyrics(song().slice(1), "x", 120)), null, "different lyrics need a new plan");
-  assert.match(notes(track(), lyrics, plan, "best"), /Lines 3 to 4: Neon night, energy 5, hook/);
-  for (let i = 0; i < 320; i++) d.save(track({ id: `s${i}` }), lyrics, plan);
-  assert.ok(JSON.parse(disk.get("wordplay:plans")!).length <= 300);
-  for (const k of ["plans", "ai-spent"]) disk.set(`wordplay:${k}`, "{oops");
-  disk.set("wordplay:ai-quality", "toString");
-  disk.set("wordplay:ai-limit", "-5");
+  d.save(track(), lyrics, { plan, model: "test-model" });
   d = new Director();
-  assert.deepEqual([d.quality, d.limit, d.spent, d.saved(track(), lyrics)], ["best", 2, 0, null]);
+  assert.deepEqual(d.saved(track(), lyrics), plan, "a saved plan comes back exactly");
+  assert.equal(d.author(track(), lyrics), "test-model");
+  assert.equal(d.saved(track(), buildLyrics(song().slice(1), "x", 120)), null, "different lyrics need a new plan");
+  assert.match(notes(track(), lyrics, plan, "test-model"), /test-model[\s\S]*Lines 3 to 4: Neon night, energy 5, hook/);
+  for (let i = 0; i < 320; i++) d.save(track({ id: `s${i}` }), lyrics, { plan, model: "m" });
+  assert.ok(JSON.parse(disk.get("wordplay:plans")!).length <= 300);
+  disk.set("wordplay:plans", "{oops");
+  disk.set("wordplay:ai-model", "toString");
+  assert.equal(new Director().saved(track(), lyrics), null);
 });
 
 test("beats: real data first, then known tempo, then a guess", () => {

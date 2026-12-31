@@ -71,27 +71,33 @@ Auto picks for each song, gives the chorus its own look, and avoids repeating it
 - **Your pace.** Calm, normal or wild. Nudge the lyrics if your Bluetooth lags. Reduce flashing if you need to.
 - **Off means off.** When it is closed it draws nothing and requests nothing.
 
-## AI director (optional, experimental)
+## AI director (optional, free)
 
-Turn this on and Claude reads a song's lyrics once, then plans the edit around what the words mean: which look each section gets, when it erupts, and which words deserve a moment.
+Turn this on and an AI reads a song's lyrics once, then plans the edit around what the words mean: which look each section gets, when it erupts, and which words deserve a moment. It understands many languages, and it knows that "Lisa" can mean the painting.
 
-It is off by default and needs your own [Claude API key](https://platform.claude.com), which is billed to you. The menu shows three quality levels with estimated prices, from well under 1¢ to about 5¢ a song. Plans are saved, so each song is paid for once, and everything stops at a monthly limit you set ($2 to start with).
+It is off by default and runs on a free key of your own:
 
-Your key is stored unencrypted in Spotify on your computer, where other Spicetify extensions could read it. Use a key made just for this, with a low spending limit. Wordplay only sends it to Claude.
+| | Get a key | Good to know |
+|---|---|---|
+| **Google Gemini** | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | Free while billing is off. Google may use what you send to improve its products, and people may review it. Google's terms only allow paid keys for apps offered in the EEA, Switzerland and the UK, so use Groq there. |
+| **Groq** (not Grok) | [console.groq.com/keys](https://console.groq.com/keys) | Has a smaller daily limit. |
+
+Paste the key in the menu under **AI director**. Wordplay works out which service it belongs to.
 
 <details>
 <summary>More about the AI director</summary>
 
-- A song must play for five seconds before Claude is asked, so skipping is free. The next song is planned in the last 40 seconds of the current one.
-- Claude receives the title, artist, genres, tempo, Spotify's energy and mood figures, the lyrics, and which styles you saw recently. Claude Opus 5.6 needs Anthropic's standard 30-day data retention.
-- If a safety check declines a song on Best or Good, another Claude model may answer in the same request. If anything fails, the built-in rules carry on.
-- A locked style, Calm and Remix override the looks Claude picked, but keep its words and colors.
+- The service receives the title, artist, genres, tempo, Spotify's energy and mood figures, the lyrics, and which styles you saw recently.
+- Your key is stored unencrypted in Spotify on your computer, where other Spicetify extensions could read it. Wordplay only sends it to the service it belongs to.
+- Free plans have daily limits. Plans are saved, so each song is asked about once, and songs you skip within five seconds are not asked about at all. The next song is planned in the last 40 seconds of the current one.
+- When the limit is reached, a model is busy or anything else fails, the built-in rules carry on.
+- A locked style, Calm and Remix override the looks the AI picked, but keep its words and colors.
 - **Copy notes** copies the plan as text, with single words and line numbers instead of the lyrics.
 </details>
 
 ## Privacy
 
-There is no tracking and no Wordplay server. While Wordplay is open, it looks up lyrics by sending the title, artist, album, length and recording code of the current and next song to [LRCLIB](https://lrclib.net) and [lrc.red](https://lrc.red). Lyrics, beat and mood data also come from Spotify. The AI director sends more, as described above, and only if you turn it on.
+There is no tracking and no Wordplay server. While Wordplay is open, it looks up lyrics by sending the title, artist, album, length and recording code of the current and next song to [LRCLIB](https://lrclib.net) and [lrc.red](https://lrc.red). Lyrics, beat and mood data also come from Spotify. The AI director sends more to the service you choose, as described above, and only if you turn it on.
 
 ## Flashing lights
 
@@ -122,4 +128,4 @@ New styles are welcome: each one is a single file in `src/styles`.
 
 Lyrics by the [LRCLIB](https://lrclib.net) and [lrc.red](https://lrc.red) communities. Icons by [Phosphor](https://phosphoricons.com). Fonts and other parts are listed in [NOTICE.md](NOTICE.md).
 
-Wordplay is a fan project. It is not affiliated with or endorsed by Spotify, Spicetify or Anthropic. Its code is under the [MIT License](LICENSE).
+Wordplay is a fan project. It is not affiliated with or endorsed by Spotify, Spicetify, Google or Groq. Its code is under the [MIT License](LICENSE).

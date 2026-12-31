@@ -36,11 +36,15 @@ export interface Plan {
   moments: Moment[];
 }
 
+/** Looks that belong to the same world, for lifting a hook out of its verses. */
+const PARTNER: Record<LyricStyle, LyricStyle> = {
+  blocks: "torn", torn: "blocks", tower: "laser", laser: "blocks", tunnel: "neon", neon: "tunnel", rain: "neon", petals: "doodle", doodle: "cutout", cutout: "doodle", pixel: "doodle",
+};
 const MAX_SECTIONS = 30;
 const MAX_MOMENTS = 80;
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max) : "");
 const one = <T extends string>(v: unknown, list: readonly T[]): T | undefined => (list.includes(v as T) ? (v as T) : undefined);
-const PICTURES = Object.keys(ICONS) as IconName[];
+export const PICTURES = Object.keys(ICONS) as IconName[];
 const NAMES = Object.keys(COLORS) as ColorName[];
 
 /**
@@ -61,6 +65,12 @@ export function readPlan(data: any, lineCount: number): Plan | null {
     sections.push({ from: s.from, to: 0, style: s.style, energy: Number.isFinite(s.energy) ? clamp((s.energy - 1) / 4) : 0.5, hook: s.hook });
   }
   if (!sections.length) return null;
+  // A hook that looks like everything around it is wasted. If the whole song came back in one look, give the hooks another.
+  const only = sections[0]!.style;
+  if (sections.some((s) => s.hook) && sections.some((s) => !s.hook) && sections.every((s) => s.style === only)) {
+    const other = one(data.hook_look, LYRIC_STYLES);
+    for (const s of sections) if (s.hook) s.style = other && other !== only ? other : PARTNER[only];
+  }
   // Whatever the numbers said, sections cover every line exactly once.
   sections[0]!.from = 0;
   sections.forEach((s, i) => (s.to = (sections[i + 1]?.from ?? lineCount) - 1));
@@ -108,11 +118,13 @@ export function markLines(lines: Line[], plan: Plan): { lines: Line[]; found: nu
 export const PLAN_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["note", "color", "accent", "sections", "moments"],
+  required: ["note", "color", "accent", "verse_look", "hook_look", "sections", "moments"],
   properties: {
     note: { type: "string", description: "One plain sentence, at most 15 words, telling the listener the idea behind this edit. No quotes from the lyrics." },
     color: { type: "string", enum: ["cover", ...NAMES], description: "Main colour of the whole edit. \"cover\" keeps the album cover's own colour." },
     accent: { type: "string", enum: ["cover", ...NAMES] },
+    verse_look: { type: "string", enum: [...LYRIC_STYLES], description: "The look the verses share." },
+    hook_look: { type: "string", enum: [...LYRIC_STYLES], description: "The look of every hook. It must be a different one from verse_look." },
     sections: {
       type: "array",
       items: {
@@ -137,7 +149,8 @@ export const PLAN_SCHEMA = {
           line: { type: "integer" },
           word: { type: "string", description: "One single word, copied exactly from that line." },
           act: { type: "string", enum: ["none", ...ACTS] },
-          picture: { type: "string", enum: ["none", ...PICTURES] },
+          // Not an enum: a list this long is more than some services can enforce. Unknown names are dropped on reading.
+          picture: { type: "string", description: "The exact name of one picture from the list, or \"none\"." },
           color: { type: "string", enum: ["none", ...NAMES] },
         },
       },

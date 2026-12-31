@@ -188,39 +188,42 @@ const flashes = (styles) => group(`flashes stay within three a second: ${styles.
   for (const [style, steady, worst] of out.res) assert.ok(worst <= (steady ? 1 : 3), `${style}${steady ? " with reduced flashing" : ""}: ${worst} a second`);
 });
 
-const KEY = "sk-ant-api03-this-is-a-made-up-key-for-tests";
+const GEMINI = "AIzaMadeUpKeyForTestsMadeUpKeyForTests0";
+const GROQ = "gsk_MadeUpKeyForTestsMadeUpKeyForTestsMadeUpKeyForTe";
 const PLAN = {
   note: "Paper comets as teenage bravado.", color: "teal", accent: "gold",
   sections: [{ first_line: 1, style: "tower", energy: 3, is_hook: false }, { first_line: 5, style: "torn", energy: 5, is_hook: true }],
   moments: [{ line: 1, word: "dollar", act: "spin", picture: "money", color: "none" }, { line: 5, word: "comets", act: "fall", picture: "shooting-star", color: "blue" }],
 };
-const reply = (o = {}) => ({
-  status: 200,
-  headers: { "access-control-allow-origin": "*", "content-type": "application/json" },
-  body: JSON.stringify({ id: "msg_1", type: "message", role: "assistant", model: "x", stop_reason: "end_turn", stop_sequence: null, content: [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: JSON.stringify(PLAN) }], usage: { input_tokens: 3000, output_tokens: 1500 }, ...o }),
-});
-const failure = (status, type) => ({ ...reply(), status, body: JSON.stringify({ type: "error", error: { type, message: "no" } }) });
-/** Stands in for Claude's API. Returns what was asked. */
-const claude = async (page, answer = () => reply()) => {
+const send = (status, body, headers = {}) => ({ status, headers: { "access-control-allow-origin": "*", "access-control-expose-headers": "retry-after", "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+const plan = (text = JSON.stringify(PLAN), finish_reason = "stop") => send(200, { choices: [{ message: { content: text }, finish_reason }] });
+/** Google sends errors in a list. */
+const geminiError = (code, status, message = "no") => send(code, [{ error: { code, status, message } }]);
+/** Stands in for both services. Returns what was asked. */
+const service = async (page, answer = () => plan()) => {
   const asked = [];
-  await page.route("https://api.anthropic.com/**", async (route) => {
-    const q = route.request();
-    if (q.method() === "OPTIONS") return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*, authorization, x-api-key, anthropic-version, anthropic-beta, content-type, anthropic-dangerous-direct-browser-access, x-stainless-lang, x-stainless-package-version, x-stainless-os, x-stainless-arch, x-stainless-runtime, x-stainless-runtime-version, x-stainless-retry-count, x-stainless-timeout" } });
-    asked.push({ headers: q.headers(), body: q.postDataJSON() });
-    await route.fulfill(answer(asked.length));
-  });
+  for (const host of ["generativelanguage.googleapis.com", "api.groq.com"]) {
+    await page.route(`https://${host}/**`, async (route) => {
+      const q = route.request();
+      if (q.method() === "OPTIONS") return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type" } });
+      const body = q.postDataJSON();
+      const item = { host, url: q.url(), headers: q.headers(), body, model: body.model, strict: !!body.response_format?.json_schema, song: body.messages[1].content };
+      asked.push(item);
+      await route.fulfill(answer(item, asked.length));
+    });
+  }
   return asked;
 };
 const withKey = (page, extra = {}) => page.addInitScript(([k, x]) => {
   if (localStorage.getItem("seeded")) return;
-  for (const [a, b] of Object.entries({ seeded: "1", "wordplay:ai": "1", "wordplay:ai-key": k, "wordplay:on": "1", ...x })) localStorage.setItem(a, b);
-}, [KEY, extra]);
+  for (const [a, b] of Object.entries({ seeded: "1", "wordplay:ai": "1", "wordplay:ai-free-key": k, "wordplay:on": "1", ...x })) if (b) localStorage.setItem(a, b);
+}, [extra.key ?? GEMINI, { ...extra, key: undefined }]);
 const idea = (page, re) => page.waitForFunction((r) => new RegExp(r).test(document.querySelector(".wp-idea")?.textContent ?? ""), re.source);
 // These mostly wait for Claude's five-second delay, so more of them fit side by side.
 const lightly = (name, fn, o = {}) => group(name, fn, { light: true, ...o });
 const directorGroups = () => [
-  lightly("AI director: off by default, asks for a key, then plans, applies and remembers", async (page) => {
-    const asked = await claude(page);
+  lightly("AI director: off by default, takes a free key, then plans, applies and remembers", async (page) => {
+    const asked = await service(page);
     const said = [];
     page.on("console", (m) => said.push(m.text()));
     await page.goto(`${base}?fresh&t=9`);
@@ -236,41 +239,36 @@ const directorGroups = () => [
     };
     await typeKey("hello");
     assert.match(await page.textContent(".wp-keymsg"), /does not look like/);
-    await typeKey("sk-ant-admin01-aaaaaaaaaaaaaaaaaaaaaaaaaaaa");
-    assert.match(await page.textContent(".wp-keymsg"), /admin key/);
+    await typeKey("xai-abcdefghijklmnopqrstuvwxyz0123456789");
+    assert.match(await page.textContent(".wp-keymsg"), /no free plan/);
     assert.equal(asked.length, 0);
-    await typeKey(KEY);
+    await typeKey(GEMINI);
     assert.equal(await page.isVisible(".wp-ready"), true);
     await idea(page, /Paper comets as teenage bravado/);
     assert.equal(asked.length, 1);
-    const { headers, body } = asked[0];
-    assert.equal(body.model, "claude-opus-5-6");
-    assert.equal(body.output_config.format.type, "json_schema");
-    assert.equal(body.fallbacks, "default");
-    assert.match(headers["anthropic-beta"], /server-side-fallback-2026-07-01/);
-    assert.equal(headers.authorization ?? `Bearer ${headers["x-api-key"]}`, `Bearer ${KEY}`);
-    assert.match(body.messages[0].content, /^1 \[0:07\] Started with a dollar/m);
-    // 3000 tokens in and 1500 out at 4 and 20 dollars a million.
-    assert.match(await page.textContent(".wp-spent"), /\$0\.04 on 1 song\./);
-    assert.equal(await page.textContent(".wp-name"), "Directed by Claude");
-    assert.ok(!said.join("\n").includes(KEY) && !(await page.content()).includes(KEY), "the key is never shown or logged");
+    assert.equal(asked[0].model, "gemini-3.5-flash-lite");
+    assert.equal(asked[0].headers.authorization, `Bearer ${GEMINI}`);
+    assert.ok(!asked[0].url.includes(GEMINI), "the key is not in the address");
+    assert.match(asked[0].song, /^1 \[0:07\] Started with a dollar/m);
+    assert.match(await page.textContent(".wp-by"), /Planned by gemini-3.5-flash-lite/);
+    assert.equal(await page.textContent(".wp-name"), "Directed by AI");
+    assert.ok(!said.join("\n").includes(GEMINI) && !(await page.content()).includes(GEMINI), "the key is never shown or logged");
     await page.goto(`${base}?t=9`);
     await ready(page);
-    assert.equal(await page.textContent(".wp-name"), "Directed by Claude", "the saved plan is there from the start");
-    await page.waitForTimeout(6500);
-    assert.equal(asked.length, 1, "a planned song is not paid for twice");
+    assert.equal(await page.textContent(".wp-name"), "Directed by AI", "the saved plan is there from the start");
+    await page.waitForTimeout(6300);
+    assert.equal(asked.length, 1, "a planned song uses no more of the free limit");
     await press(page, "[data-do=menu]");
-    await page.locator("[data-quality=budget]").click();
-    await page.locator("[data-ai=again]").click();
-    await page.waitForFunction(() => /on 2 songs/.test(document.querySelector(".wp-spent").textContent));
-    assert.equal(asked[1].body.model, "claude-haiku-5-5");
-    assert.equal(asked[1].body.fallbacks, undefined);
     await page.locator("[data-ai=forget]").click();
-    assert.equal(await page.evaluate(() => localStorage.getItem("wordplay:ai-key")), "");
-    assert.equal(await page.isVisible(".wp-setup"), true);
+    assert.equal(await page.evaluate(() => localStorage.getItem("wordplay:ai-free-key")), null);
+    await typeKey(GROQ);
+    await page.locator("[data-ai=again]").click();
+    await page.waitForFunction(() => /gpt-oss/.test(document.querySelector(".wp-by").textContent));
+    assert.equal(asked[1].host, "api.groq.com");
+    assert.equal(asked[1].headers.authorization, `Bearer ${GROQ}`);
   }),
-  lightly("AI director: skipping costs nothing, and the next song is planned near the end", async (page) => {
-    const asked = await claude(page);
+  lightly("AI director: skipping uses nothing, and the next song is planned near the end", async (page) => {
+    const asked = await service(page);
     await withKey(page);
     await page.goto(`${base}?song=comet`);
     await ready(page);
@@ -280,58 +278,79 @@ const directorGroups = () => [
     }
     await page.waitForTimeout(3000);
     assert.equal(asked.length, 0);
-    await page.waitForFunction(() => /teenage bravado/.test(document.querySelector(".wp-idea").textContent));
-    assert.deepEqual(asked.map((a) => a.body.messages[0].content.match(/Title: (.*)/)[1]), ["Paper Comets"]);
+    await idea(page, /teenage bravado/);
+    const titles = () => asked.map((a) => a.song.match(/Title: (.*)/)[1]);
+    assert.deepEqual(titles(), ["Paper Comets"]);
     await page.evaluate(() => fake.seek(70));
     await page.waitForFunction(() => localStorage.getItem("wordplay:plans")?.split("sections").length === 3);
-    assert.deepEqual(asked.map((a) => a.body.messages[0].content.match(/Title: (.*)/)[1]), ["Paper Comets", "Slow Tide (Demo)"]);
+    assert.deepEqual(titles(), ["Paper Comets", "Slow Tide (Demo)"]);
   }),
-  lightly("AI director: a rejected key stops all requests and says so", async (page) => {
-    const asked = await claude(page, () => failure(401, "authentication_error"));
+  lightly("AI director: retired models are skipped, and the one that works is remembered", async (page) => {
+    const asked = await service(page, (q) => (/3\.5/.test(q.model) ? geminiError(404, "NOT_FOUND") : plan()));
     await withKey(page);
     await page.goto(`${base}?song=comet`);
-    await idea(page, /did not accept this key/);
+    await idea(page, /teenage bravado/);
+    assert.deepEqual(asked.map((a) => a.model), ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"]);
     await page.evaluate(() => fake.load("lemon"));
-    await page.waitForTimeout(6500);
+    await page.waitForFunction(() => localStorage.getItem("wordplay:plans")?.split("sections").length === 3);
+    assert.equal(asked[2].model, "gemini-flash-lite-latest");
+  }, { expect: /404/ }),
+  lightly("AI director: an answer rejected over one bad value is still used", async (page) => {
+    const nearly = { ...PLAN, moments: [...PLAN.moments, { line: 2, word: "avenue", act: "explode", picture: "none", color: "none" }] };
+    const asked = await service(page, () => send(400, { error: { code: "json_validate_failed", type: "invalid_request_error", message: "no", failed_generation: JSON.stringify(nearly) } }));
+    await withKey(page, { key: GROQ });
+    await page.goto(`${base}?song=comet`);
+    await idea(page, /teenage bravado/);
     assert.equal(asked.length, 1);
-    assert.match(await page.textContent(".wp-name"), /^Auto: /, "the built-in rules carry on");
-  }, { expect: /401|Claude: 401/ }),
+  }, { expect: /400/ }),
+  lightly("AI director: a busy model is passed over for this song only", async (page) => {
+    const asked = await service(page, (q, n) => (n === 1 ? geminiError(503, "UNAVAILABLE") : plan()));
+    await withKey(page);
+    await page.goto(`${base}?song=comet`);
+    await idea(page, /teenage bravado/);
+    await page.evaluate(() => fake.load("lemon"));
+    await page.waitForFunction(() => localStorage.getItem("wordplay:plans")?.split("sections").length === 3);
+    assert.deepEqual(asked.map((a) => a.model), ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash-lite"]);
+  }, { expect: /503/ }),
+  lightly("AI director: a model that cannot keep the strict format gets one looser try", async (page) => {
+    const asked = await service(page, (q) => (q.strict ? send(400, { error: { code: "json_validate_failed", type: "invalid_request_error" } }) : plan(`Here you go:\n\`\`\`json\n${JSON.stringify(PLAN)}\n\`\`\``)));
+    await withKey(page, { key: GROQ });
+    await page.goto(`${base}?song=comet`);
+    await idea(page, /teenage bravado/);
+    assert.deepEqual(asked.map((a) => [a.model, a.strict]), [["openai/gpt-oss-120b", true], ["openai/gpt-oss-120b", false]]);
+    assert.match(asked[1].body.messages[0].content, /JSON Schema/);
+  }, { expect: /400/ }),
+  lightly("AI director: a short break is waited out, then the song is planned", async (page) => {
+    const asked = await service(page, (q, n) => (n === 1 ? send(429, { error: { code: "rate_limit_exceeded", message: "Rate limit reached. Please try again in 2.4s." } }) : plan()));
+    await withKey(page, { key: GROQ });
+    await page.goto(`${base}?song=comet`);
+    await idea(page, /short break/);
+    await idea(page, /teenage bravado/);
+    assert.equal(asked.length, 2);
+  }, { expect: /429/ }),
   ...[
-    ["refused", () => reply({ stop_reason: "refusal", content: [] }), /declined to plan/, 1],
-    ["cut short", () => reply({ stop_reason: "max_tokens", content: [{ type: "text", text: '{"note":"x' }] }), /incomplete/, 1],
-    ["off the format", () => reply({ stop_reason: "schema_enforcement_failed", content: [] }), /incomplete/, 1],
-    ["not a plan", () => reply({ content: [{ type: "text", text: "Sure! Here is" }] }), /could not be used/, 1],
-    ["rate limited", () => failure(429, "rate_limit_error"), /limiting requests/, 2],
-    ["overloaded", () => failure(529, "overloaded_error"), /having trouble/, 2],
-    ["out of credit", () => failure(402, "billing_error"), /no credit left/, 1],
+    ["a rejected key", () => geminiError(400, "INVALID_ARGUMENT", "Please pass a valid API key"), /did not accept this key/, 1],
+    ["a used-up daily limit", () => geminiError(429, "RESOURCE_EXHAUSTED", "You exceeded your current quota. Please retry in 7h12m3.2s."), /limit is used up/, 1],
+    ["a blocked country", () => geminiError(400, "FAILED_PRECONDITION"), /try a free Groq key/, 1],
+    ["a refusal", () => plan("", "content_filter: PROHIBITED_CONTENT"), /declined to plan/, 1],
+    ["nonsense twice", () => plan("I would rather not"), /could not be used/, 2],
+    ["an outage", () => geminiError(503, "UNAVAILABLE"), /busy right now/, 4],
+    ["every model retired", () => geminiError(404, "NOT_FOUND"), /Look for an update/, 4],
   ].map(([what, answer, says, tries]) =>
-    lightly(`AI director: an answer that is ${what} falls back to the rules`, async (page) => {
-      const asked = await claude(page, answer);
+    lightly(`AI director: ${what} falls back to the rules and does not hammer the service`, async (page) => {
+      const asked = await service(page, answer);
       await withKey(page);
       await page.goto(`${base}?song=comet&t=8`);
       await ready(page);
       const before = await page.textContent(".wp-name");
       await idea(page, says);
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(2500);
       assert.equal(asked.length, tries);
       assert.equal(await page.textContent(".wp-name"), before);
       assert.ok((await colours(page)) > 8);
-    }, { expect: /429|529|402|Claude: / }),
+    }, { expect: /4\d\d|503/ }),
   ),
-  lightly("AI director: stops at the monthly limit", async (page) => {
-    const asked = await claude(page);
-    await withKey(page, { "wordplay:ai-limit": "1", "wordplay:ai-spent": JSON.stringify([new Date().toISOString().slice(0, 7), 1.02, 20]) });
-    await page.goto(`${base}?song=comet`);
-    await idea(page, /limit is reached/);
-    await page.waitForTimeout(6200);
-    assert.equal(asked.length, 0);
-    await press(page, "[data-do=menu]");
-    await page.locator("[data-limit='1']").click();
-    await idea(page, /teenage bravado/);
-    assert.equal(asked.length, 1);
-  }),
 ];
-
 await Promise.all(directorGroups());
 await Promise.all([
   group("button turns it on and off, and off leaves nothing behind", async (page) => {

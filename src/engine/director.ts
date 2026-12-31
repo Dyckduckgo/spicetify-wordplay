@@ -206,7 +206,7 @@ export function direct(b: Brief): Edit {
     i = j;
   }
   scenes[scenes.length - 1]!.end = duration;
-  const why = planned ? `Directed by Claude: ${b.plan!.note}` : b.only ? `Locked to ${main}.` : `Picked ${main}${chorus !== main ? `, with ${hooks.join(", ")} for the chorus` : ""}.`;
+  const why = planned ? `Directed by AI: ${b.plan!.note}` : b.only ? `Locked to ${main}.` : `Picked ${main}${chorus !== main ? `, with ${hooks.join(", ")} for the chorus` : ""}.`;
   return { scenes, main, chorus, seed, why, directed: planned || undefined };
 }
 
