@@ -1,5 +1,6 @@
+import { type Grade, WORLDS, type WorldId } from "./identity.ts";
 import { clamp } from "./math.ts";
-import { PLACES, type Place, THINGS, type Thing } from "./reader.ts";
+import { PLACES, type Staging, THINGS } from "./reader.ts";
 import { LYRIC_STYLES, type Line, type LyricStyle } from "./types.ts";
 import { bare } from "./words.ts";
 
@@ -26,17 +27,13 @@ export interface Moment {
   act?: Act;
   color?: ColorName;
 }
-/** What story mode paints from this line on, until the next one. */
-export interface Staging {
-  line: number;
-  place: Place;
-  show?: Thing;
-  /** It is missing, lost or only remembered, so it fades. */
-  lost: boolean;
-}
 /** What the AI director hands over. It never contains lyric lines, only line numbers and single words. */
 export interface Plan {
   note: string;
+  /** The kind of music, in Wordplay's own terms. */
+  world?: WorldId;
+  /** How the picture is graded. */
+  grade?: Grade;
   color?: ColorName;
   accent?: ColorName;
   sections: Section[];
@@ -46,7 +43,7 @@ export interface Plan {
 
 /** Looks that belong to the same world, for lifting a hook out of its verses. */
 const PARTNER: Record<LyricStyle, LyricStyle> = {
-  blocks: "torn", torn: "blocks", tower: "laser", laser: "blocks", tunnel: "neon", neon: "tunnel", rain: "neon", petals: "doodle", doodle: "cutout", cutout: "comic", pixel: "doodle", story: "stardust", stardust: "story", comic: "blocks",
+  blocks: "torn", torn: "blocks", tower: "laser", laser: "blocks", tunnel: "neon", neon: "tunnel", rain: "neon", petals: "doodle", doodle: "cutout", cutout: "comic", pixel: "doodle", story: "stardust", stardust: "story", comic: "blocks", portrait: "story",
 };
 const MAX_SECTIONS = 30;
 const MAX_MOMENTS = 80;
@@ -54,6 +51,8 @@ const MAX_SCENES = 80;
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max) : "");
 const one = <T extends string>(v: unknown, list: readonly T[]): T | undefined => (list.includes(v as T) ? (v as T) : undefined);
 const NAMES = Object.keys(COLORS) as ColorName[];
+export const WORLD_IDS = Object.keys(WORLDS) as WorldId[];
+export const GRADES = ["clean", "noir", "film", "golden", "cold", "neon", "pastel", "royal", "blood", "acid", "dream", "sepia"] as const satisfies readonly Grade[];
 
 /**
  * Turns whatever came back into a plan that cannot break anything, or null if there is nothing usable in it.
@@ -98,7 +97,7 @@ export function readPlan(data: any, lineCount: number): Plan | null {
     if (at >= 0 && at < lineCount && place && !scenes.some((x) => x.line === at)) scenes.push({ line: at, place, show: one(s?.show, THINGS), lost: s?.lost === true });
   }
   scenes.sort((a, b) => a.line - b.line);
-  return { note: str(data.note, 140), color: one(data.color, NAMES), accent: one(data.accent, NAMES), sections, scenes, moments };
+  return { note: str(data.note, 140), world: one(data.world, WORLD_IDS), grade: one(data.grade, GRADES), color: one(data.color, NAMES), accent: one(data.accent, NAMES), sections, scenes, moments };
 }
 
 /** Marks the words a plan singles out. Returns new lines, so the originals stay clean for the next plan. */
@@ -131,9 +130,11 @@ export function markLines(lines: Line[], plan: Plan): { lines: Line[]; found: nu
 export const PLAN_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["note", "color", "accent", "verse_look", "hook_look", "sections", "scenes", "moments"],
+  required: ["note", "world", "grade", "color", "accent", "verse_look", "hook_look", "sections", "scenes", "moments"],
   properties: {
     note: { type: "string", description: "One plain sentence, at most 15 words, telling the listener the idea behind this edit. No quotes from the lyrics." },
+    world: { type: "string", enum: [...WORLD_IDS], description: "The kind of music, judged by the artist and this song." },
+    grade: { type: "string", enum: [...GRADES], description: "How the finished picture is graded." },
     color: { type: "string", enum: ["cover", ...NAMES], description: "Main colour of the whole edit. \"cover\" keeps the album cover's own colour." },
     accent: { type: "string", enum: ["cover", ...NAMES] },
     verse_look: { type: "string", enum: [...LYRIC_STYLES], description: "The look the verses share." },

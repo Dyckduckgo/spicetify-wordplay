@@ -25,7 +25,17 @@ await Promise.all([0, 1, 2].map(async () => {
   page.on("console", (m) => (m.type() === "error" || /\[wordplay\]/.test(m.text())) && !/404/.test(m.text()) && console.log("console:", m.text().slice(0, 600)));
   await page.goto(`http://localhost:${srv.address().port}/dev/index.html?fresh&paused`);
   // SONGS=file.json adds songs of your own: { key: { title, artist, bpm, cover, features, genres, lines } }.
-  if (process.env.SONGS) await page.evaluate((x) => { for (const [k, s] of Object.entries(x)) fake.songs[k] = { ...s, cover: fake.songs[s.cover].cover }; }, JSON.parse(await readFile(process.env.SONGS, "utf8")));
+  if (process.env.SONGS) await page.evaluate((x) => { for (const [k, s] of Object.entries(x)) {
+    // `art` is a list of colours, painted as a simple cover: a wash, a big shape and a few small ones.
+    let { cover } = fake.songs[s.cover] ?? {};
+    if (s.art) {
+      const c = document.createElement("canvas"); c.width = c.height = 320; const x = c.getContext("2d");
+      const g = x.createLinearGradient(0, 0, 90, 320); g.addColorStop(0, s.art[0]); g.addColorStop(1, s.art[1]); x.fillStyle = g; x.fillRect(0, 0, 320, 320);
+      x.fillStyle = s.art[2]; x.beginPath(); x.arc(200, 150, 78, 0, 7); x.fill(); x.fillStyle = s.art[3] ?? s.art[2]; x.fillRect(20, 230, 190, 34); x.fillRect(40, 60, 46, 46);
+      cover = c.toDataURL("image/jpeg", 0.92);
+    }
+    fake.songs[k] = { ...s, cover, photo: fake.songs.comet.photo };
+  }; }, JSON.parse(await readFile(process.env.SONGS, "utf8")));
   await page.addScriptTag({ content: code });
   while (jobs.length) {
     const [i, [song, style, t, o]] = jobs.shift();

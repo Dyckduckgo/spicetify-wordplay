@@ -1,6 +1,7 @@
 import { clamp } from "./math.ts";
 import type { Line, Lyrics, Word } from "./types.ts";
-import { actFor, bare, hueFor, iconFor, isFiller } from "./words.ts";
+import { type Lang, isPunjabi, languages, meaning } from "./language.ts";
+import { actFor, hueFor, iconFor, isFiller, sense } from "./words.ts";
 
 interface RawWord {
   text: string;
@@ -144,18 +145,33 @@ export function buildLyrics(raw: RawLine[], source: string, duration: number): L
       const follow = words[k + 1]?.start ?? Math.min(next, w.start + 1.6);
       const end = Math.max(w.start + 0.06, Math.min(w.end ?? follow, Math.max(follow, w.start + 0.06)));
       const text = w.text.replace(/[()[\]（）"“”]/g, "").trim() || w.text;
-      return { text, start: w.start, end, weight: 0, echo, icon: iconFor(text), act: actFor(text), hue: hueFor(text) };
-    });
-    done.forEach((w, k) => {
-      const next = done[k + 1];
-      if (next && bare(w.text) === "ice" && bare(next.text).startsWith("cream")) w.icon = next.icon = "ice-cream";
+      return { text, start: w.start, end, weight: 0, echo };
     });
     lines.push({ text: l.text.trim(), start: done[0]!.start, end: done[done.length - 1]!.end, words: done });
   }
   untangle(lines);
+  const texts = lines.map((l) => l.text);
+  const langs = languages(texts);
+  lines.forEach((l, i) => understand(l, langs[i]!));
   weigh(lines);
   const sync = !lines.length ? "none" : timed > lines.length * 0.5 ? "word" : "line";
-  return { lines, sync, source };
+  const count = (x: string) => langs.filter((l) => l === x).length;
+  const lang = (["en", "hi", "es", "fr", "other"] as const).reduce((a, b) => (count(b) > count(a) ? b : a), "en");
+  return { lines, sync, source, lang, punjabi: lang === "hi" && isPunjabi(texts) };
+}
+
+/** Everything a word sets off, a picture, a movement or a colour, comes from its meaning in the line's own language. */
+function understand(l: Line, lang: Lang) {
+  for (const w of l.words) {
+    w.mean = meaning(w.text, lang);
+    w.icon = iconFor(w.mean);
+    w.act = actFor(w.mean);
+    w.hue = hueFor(w.mean);
+  }
+  l.words.forEach((w, k) => {
+    const next = l.words[k + 1];
+    if (next && w.mean === "ice" && next.mean?.startsWith("cream")) w.icon = next.icon = "ice-cream";
+  });
 }
 
 /**
@@ -199,7 +215,7 @@ function weigh(lines: Line[]) {
     const longest = Math.max(...l.words.map((w) => w.end - w.start));
     l.words.forEach((w, i) => {
       const held = (w.end - w.start) / (longest || 1);
-      let v = isFiller(w.text) ? 0.05 : 0.35 + 0.25 * held + Math.min(0.2, w.text.length * 0.022);
+      let v = w.mean === "-" || isFiller(sense(w)) ? 0.05 : 0.35 + 0.25 * held + Math.min(0.2, w.text.length * 0.022);
       if (w.icon || w.act || w.hue !== undefined) v += 0.25;
       if (i === l.words.length - 1) v += 0.1;
       if (w.echo) v *= 0.6;

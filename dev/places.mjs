@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { build } from "esbuild";
 const { chromium } = createRequire("/")("playwright");
 const [out, t = "7", h1 = "300", h2 = "40", names] = process.argv.slice(2);
-const all = names?.split(",") ?? ["night", "sea", "road", "city", "field", "forest", "sky", "space", "fire", "storm", "snow", "room", "stage", "heaven", "underwater", "desert"];
+const all = names?.split(",") ?? ["night", "sea", "road", "city", "field", "forest", "sky", "space", "fire", "storm", "snow", "room", "stage", "heaven", "underwater", "desert", "palace", "river", "mountains", "street", "beach", "cathedral", "club", "train"];
 const code = (await build({ absWorkingDir: new URL("..", import.meta.url).pathname, entryPoints: ["dev/places.ts"], bundle: true, write: false, format: "iife", loader: { ".woff2": "binary" } })).outputFiles[0].text;
 const b = await chromium.launch();
 const dir = mkdtempSync(join(tmpdir(), "places-"));

@@ -111,20 +111,37 @@ export async function findAnalysis(t: Track, lyrics: Lyrics | null): Promise<Ana
   return buildAnalysis(full, features, lyrics, t.duration);
 }
 
-/** Artist genre tags. Nice to have, so it gives up quickly and remembers what it learns. */
-export async function findGenres(t: Track): Promise<string[]> {
+export interface Facts {
+  genres: string[];
+  /** Address of the artist's picture. */
+  photo: string | null;
+}
+const spotifyPicture = (u: unknown) => (typeof u === "string" && /^https:\/\/[\w.-]+\.(scdn\.co|spotifycdn\.com)\//.test(u) ? u : null);
+const MONTH = 30 * 86_400_000;
+/** What kind of music an artist makes, and their picture. Nice to have, so each source gives up quickly, and answers are kept for a month. */
+export async function findFacts(t: Track): Promise<Facts> {
+  const none: Facts = { genres: [], photo: null };
   const id = t.artistUri?.split(":").pop();
-  if (!id || !/^[0-9A-Za-z]{22}$/.test(id)) return [];
-  const saved = store.get(`genres:${id}`);
-  if (saved) return saved.split("|").filter(Boolean);
+  if (!isSong(t) || !id || !/^[0-9A-Za-z]{22}$/.test(id)) return none;
   try {
-    const a = await within(Promise.resolve(S().CosmosAsync.get(`https://api.spotify.com/v1/artists/${id}`)), 2500);
-    if (!Array.isArray(a?.genres)) return [];
-    store.set(`genres:${id}`, a.genres.join("|") || "|");
-    return a.genres;
+    const saved = JSON.parse(store.get(`artist:${id}`) ?? "null");
+    if (saved && Date.now() - saved.at < MONTH && Array.isArray(saved.genres)) return { genres: saved.genres.filter((x: unknown) => typeof x === "string"), photo: spotifyPicture(saved.photo) };
   } catch {
-    return [];
+    /* Damaged, so ask again. */
   }
+  const quiet = <T>(p: Promise<T>, ms: number): Promise<T | null> => within(p, ms).catch(() => null);
+  const G = S().GraphQL;
+  const [web1, page] = await Promise.all([
+    quiet(Promise.resolve(S().CosmosAsync.get(`https://api.spotify.com/v1/artists/${id}`)), 2500),
+    G?.Request && G?.Definitions?.queryArtistOverview ? quiet(Promise.resolve(G.Request(G.Definitions.queryArtistOverview, { uri: `spotify:artist:${id}`, locale: "", includePrerelease: false, preReleaseV2: false })), 3000) : null,
+  ]);
+  const avatar = (page as any)?.data?.artistUnion?.visuals?.avatarImage?.sources;
+  const images = [...(Array.isArray(avatar) ? avatar : []), ...(Array.isArray((web1 as any)?.images) ? (web1 as any).images : [])].filter((x) => spotifyPicture(x?.url));
+  // Around 640 pixels is plenty. Bigger pictures only cost memory.
+  const photo = images.sort((a, b) => Math.abs((a.width ?? 640) - 640) - Math.abs((b.width ?? 640) - 640))[0]?.url ?? null;
+  const genres: string[] = Array.isArray((web1 as any)?.genres) ? (web1 as any).genres.filter((x: unknown) => typeof x === "string") : [];
+  if (genres.length || photo) store.set(`artist:${id}`, JSON.stringify({ genres, photo, at: Date.now() }));
+  return { genres, photo };
 }
 
 export async function loadCover(url: string | null): Promise<HTMLImageElement | null> {

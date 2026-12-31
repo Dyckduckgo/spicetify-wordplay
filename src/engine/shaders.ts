@@ -102,13 +102,15 @@ precision highp float;
 in vec2 v; out vec4 o;
 uniform float t, beat, loud, aspect, seed, hasCover;
 uniform vec3 c0, c1, c2, c3;
-uniform sampler2D cover, mask;
+uniform sampler2D cover, mask, photo;
+uniform float kind, photoWide;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6. - 15.) + 10.);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
 }
 float fbm(vec2 p) { float a = .5, s = 0.; for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
+vec2 rotate2(vec2 p, float a) { return vec2(p.x * cos(a) + p.y * sin(a), p.y * cos(a) - p.x * sin(a)); }
 vec3 grain(vec3 c, float k) { return c + (h21(gl_FragCoord.xy + fract(t) * 91.7) - .5) * k; }
 `;
 
@@ -312,6 +314,71 @@ void main() {
   c += c3 * exp(-dot(p - vec2(.0, .12), p - vec2(.0, .12)) * 5.) * (.2 + .06 * beat);
   c *= 1. - .55 * pow(length((v - .5) * vec2(1.2, 1.3)), 2.);
   o = vec4(grain(c, .04), 1.);
+}`,
+  // The artist's picture in the song's inks. Five ways to print it.
+  portrait: `
+uniform float side, calm;
+float pic(vec2 q, out float in_) {
+  // q runs from -1 to 1 over a square; the middle of the picture fills it.
+  vec2 u = q * .5; if (photoWide > 1.) u.x /= photoWide; else u.y *= photoWide;
+  u += .5;
+  vec2 e = smoothstep(vec2(-.002), vec2(.004), u) * smoothstep(vec2(1.002), vec2(.996), u);
+  in_ = e.x * e.y;
+  float l = dot(texture(photo, clamp(u, 0., 1.)).rgb, vec3(.3, .59, .11));
+  return smoothstep(.02, .95, l);
+}
+vec3 duo(float l) { return mix(mix(c3, c0, smoothstep(0., .32, l)), mix(c1, c2, smoothstep(.52, .98, l)), smoothstep(.2, .66, l)); }
+void main() {
+  vec2 p = (v - .5) * vec2(aspect, 1.) * 2.;
+  float k = floor(kind + .5), a, l;
+  float slow = 1. + .05 * sin(t * .17 + seed);
+  vec2 at = vec2(side * min(aspect * .46, .86), 0.);
+  vec3 c = mix(c3, c0, .55 + .45 * smoothstep(-1., 1., p.y + .3 * sin(p.x + t * .1)));
+  if (k < .5) {
+    vec2 q = (p - at) / (1.12 * slow);
+    float d0 = pic(q, a); q += (d0 - .5) * .035 * vec2(sin(t * .5), cos(t * .4));
+    l = pic(q, a);
+    float edge = smoothstep(-1.02, -.25, q.x * (side == 0. ? 1. : side)) * a; if (side == 0.) edge = a * smoothstep(-1., -.1, q.y);
+    float dots = length(fract(rotate2(p, .5) * 26.) - .5);
+    vec3 m = duo(l + (smoothstep(.55, .1, dots) - .5) * .16 * (1. - l));
+    c = mix(c, m, edge);
+  } else if (k < 1.5) {
+    float n = 6., s = floor((p.x / aspect * .5 + .5) * n), r = h21(vec2(s, seed));
+    vec2 q = (p - vec2(side * aspect * .24, (r - .5) * .5 + .1 * sin(t * (.4 + r) + s * 2.) + .05 * beat * (r - .5))) / (1.42 * slow);
+    q.x += (r - .5) * .16;
+    l = pic(q, a);
+    vec3 m = mod(s, 2.) < 1. ? duo(l) : mix(c1 * .55, c2, smoothstep(.1, .9, l));
+    float f = fract((p.x / aspect * .5 + .5) * n);
+    c = mix(mix(c3, c0, .6), m, a * .95) * (1. - .5 * smoothstep(.04, .0, min(f, 1. - f)));
+    c = mix(c, c * .42 + c3 * .3, side == 0. ? smoothstep(.2, -.6, p.y) : smoothstep(.25, -.7, p.x * side));
+  } else if (k < 2.5) {
+    float o1, o2, o3, g = .1 + .05 * sin(t * .6) + .03 * beat;
+    vec2 q = (p - at) / (1.06 * slow);
+    float l1 = pic(q - vec2(g * 2.4, 0.), o1), l2 = pic(q + vec2(g * 2.4, .0), o2), l3 = pic(q, o3);
+    c = mix(c, mix(c, c1, .75), smoothstep(.42, .75, l1) * o1);
+    c = mix(c, mix(c, c2, .6), smoothstep(.5, .85, l2) * o2);
+    c = mix(c, duo(l3), o3 * smoothstep(1.02, .7, abs(q.x)));
+  } else if (k < 3.5) {
+    vec2 q = p - at; float r = length(q), rad = .74 + .015 * beat, ang = atan(q.y, q.x);
+    float rays = step(.5, fract(ang / 6.2832 * 14. + t * .025));
+    c = mix(mix(c0, c1, .32), mix(c0, c1, .62), rays);
+    c = mix(c, c * .55, smoothstep(.2, 1.9, r));
+    for (float i = 1.; i < 4.; i++) c = mix(c, mix(c2, c1, i / 4.), smoothstep(.012, .004, abs(r - rad - i * .075 - .02 * loud)) * (1. - i * .2));
+    l = pic(q / rad * 1.02, a);
+    c = mix(c, duo(l), smoothstep(rad, rad - .008, r) * a);
+    c = mix(c, c2, smoothstep(.02, .012, abs(r - rad)));
+  } else {
+    vec2 q = (p - at) / (1.12 * slow);
+    float n = 34.; vec2 g = rotate2(q, .62) * n, id = floor(g) + .5, f = g - id;
+    l = pic(rotate2(id / n, -.62), a);
+    float r = sqrt(1. - l) * .72, dot_ = smoothstep(r + .06, r - .06, length(f));
+    vec3 paper = mix(c2, vec3(1.), .25), inkc = mix(c0, c3, .35);
+    float edge = a * (side == 0. ? 1. : smoothstep(-1.04, -.5, q.x * side));
+    c = mix(paper, mix(paper, c1, .55), smoothstep(-1., 1., p.x * -side + p.y * .4) * .6);
+    c = mix(c, inkc, dot_ * edge);
+    c = mix(c, c0, .55 * smoothstep(.1, -1., (side == 0. ? p.y : p.x * side)));
+  }
+  o = vec4(grain(c * (1. - .22 * pow(length((v - .5) * vec2(1.2, 1.3)), 2.)), .04), 1.);
 }`,
   // Two flat poster colours melting into each other.
   wash: `

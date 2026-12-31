@@ -1,6 +1,6 @@
 import { type RGBA, lch, night } from "../engine/color.ts";
-import { Xf, clamp, outBack, prog, rand } from "../engine/math.ts";
-import type { Shot, Word } from "../engine/types.ts";
+import { Xf, rand } from "../engine/math.ts";
+import type { Shot } from "../engine/types.ts";
 import { acted, type Frame, type Style, letterAt, live, row, rows, show, splits, warmWords, wide } from "./common.ts";
 
 /** One art pixel. The view is always 90 of them tall. */
@@ -12,12 +12,10 @@ export const pixel: Style = {
   name: "Pixel room",
   warm: (r, s) => warmWords(r, s, ["pixel"]),
   draw(f) {
-    const { t, pal, scene } = f;
+    const { t, scene } = f;
     room(f);
     const now = live(scene, t, 0.05).at(-1);
     box(f, now?.shot ?? null);
-    const pic = now?.shot.words.filter((w) => w.icon && w.start <= t).at(-1);
-    if (pic) thought(f, pic, pal.h2);
   },
 };
 
@@ -204,19 +202,4 @@ function box(f: Frame, s: Shot | null) {
     px(hw - 7, y0 + 4, 3, 1, line);
     px(hw - 6, y0 + 3, 1, 1, line);
   }
-}
-
-function thought(f: Frame, w: Word, hue: number) {
-  const { r, t } = f;
-  const px: Px = (x, y, ww, h, c) => r.poly([[x, y], [x + ww, y], [x + ww, y + h], [x, y + h]], at, c);
-  const p = prog(t, w.start, 0.25);
-  const white = lch(0.96, 0.01, hue);
-  px(29, 54, 2, 2, white);
-  if (p < 0.3) return;
-  px(32, 57, 3, 2, white);
-  const lift = Math.round(outBack(p) * 4) - 4;
-  px(24, 61 + lift, 20, 16, white);
-  px(26, 60 + lift, 16, 18, white);
-  px(23, 63 + lift, 22, 12, white);
-  r.icon(w.icon!, Xf.id.t(34 * U, -1 + (69 + lift) * U).s(clamp(outBack(p))), 13 * U, { color: lch(0.5, 0.17, hue), pix: 1 / 24 });
 }

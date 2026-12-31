@@ -8,6 +8,7 @@ import { laser } from "./laser.ts";
 import { neon } from "./neon.ts";
 import { petals } from "./petals.ts";
 import { pixel } from "./pixel.ts";
+import { portrait } from "./portrait.ts";
 import { pulse } from "./pulse.ts";
 import { rain } from "./rain.ts";
 import { stardust } from "./stardust.ts";
@@ -16,4 +17,4 @@ import { torn } from "./torn.ts";
 import { tower } from "./tower.ts";
 import { tunnel } from "./tunnel.ts";
 
-export const STYLES: Record<StyleId, Style> = { blocks, doodle, tower, tunnel, cutout, rain, laser, torn, neon, petals, pixel, story, stardust, comic, pulse };
+export const STYLES: Record<StyleId, Style> = { blocks, doodle, tower, tunnel, cutout, rain, laser, torn, neon, petals, pixel, story, stardust, comic, portrait, pulse };

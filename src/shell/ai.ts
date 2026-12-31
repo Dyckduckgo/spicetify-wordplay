@@ -34,6 +34,7 @@ The looks:
 - story: painted scenes that show what the lines are about, with people, places and weather. This is the main look: it is the only one that can show what a song means.
 - stardust: words made of thousands of glowing specks that fly apart into the next line. Wonder, longing, big emotional hooks, slow builds.
 - comic: comic book panels with bursts. Swagger, jokes, action, playful rap.
+- portrait: the artist's own picture printed in the song's colours, their name running behind the words. Star power, attitude, confessions. One section type at most.
 - blocks: huge 3D letters slamming over the album cover. Confident, loud, rap, anthems.
 - tower: every word adds a floor to a climbing tower. Fast flows, build-ups, obsession.
 - tunnel: words rush past out of the dark, one at a time. Night drives, longing, momentum.
@@ -47,8 +48,12 @@ The looks:
 - pixel: a cosy game room with a speech box. Homesick, dreamy, lo-fi, inner monologue.
 
 How to plan:
+- Start with who is singing. Use what you know of the artist, the album and its era, its videos and its artwork, and make the edit look like it belongs to them. The world sets the scenery, the lettering and the way things move: filmi, filmisad and filmiparty are Bollywood in love, heartbroken and at a party; sufi is qawwali and ghazal; punjabi is Punjabi pop and hip-hop; synth is the 1980s; epic is film score.
+- The grade is the finish, like colour grading a film: noir is near black and white, film is faded stock, golden is evening sun, cold is blue and empty, neon is a city at night, pastel is candy, royal is maroon and gold, blood is dark red, acid is wild colour, dream is haze, sepia is an old photograph.
+- Colours are the ones people connect with this album or artist. Use "cover" for both when the cover already says it.
+- Hindi, Urdu and Punjabi are often written in English letters. Read them in their own language: "door" is far away, "chain" is peace, "sun" is listen, "main" is I, "gum" is sorrow, "rain" can be night.
 - Read for what the song means, not for its genre alone. A bright melody over bitter words is a bitter song.
-- Every song uses two or three looks. The verses share one. The hook gets a different one that hits harder or opens up, and keeps it each time it returns, so it feels like coming home. A bridge or a turn in the story may get a third. Pick looks that belong to the same world: story with stardust, rain with neon, torn with blocks, petals with doodle, comic with cutout. Story is one of them in nearly every song, for the verses or for the hook, whichever has more to show. Leave it out only if the words are chants or sounds.
+- Every song uses two or three looks. The verses share one. The hook gets a different one that hits harder or opens up, and keeps it each time it returns, so it feels like coming home. A bridge or a turn in the story may get a third. Choose the hook's look for this artist, not by habit: stardust fits perhaps one song in six, laser is for dance music, torn for rock, petals for romance, portrait for a star with a persona. Pick looks that belong to the same world: story with stardust, rain with neon, torn with blocks, petals with doodle, comic with cutout. Story is one of them in nearly every song, for the verses or for the hook, whichever has more to show. Leave it out only if the words are chants or sounds.
 - Sections follow the song's own structure, usually 4 to 10 of them.
 - Energy runs from 1 (barely moving) to 5 (everything moves). Let it rise and fall across the song, and save 5 for the peak.
 - Moments are the words worth pausing on: about one for every three lines, spread over the whole song, and never more than one in a line unless the line depends on it. Prefer images and turning points over filler. For a repeated hook, mark each repeat.
@@ -73,7 +78,9 @@ export function describe(b: Brief): string {
   const a = b.analysis;
   const facts = [
     `Title: ${b.track.title}`,
-    `Artist: ${b.track.artist}`,
+    `Artist: ${b.track.singers ?? b.track.artist}`,
+    b.track.album ? `Album: ${b.track.album}` : null,
+    b.lyrics.lang === "hi" ? `Language: ${b.lyrics.punjabi ? "Punjabi" : "Hindi or Urdu"}${/[a-z]{3}/i.test(b.lyrics.lines[0]?.text ?? "") ? ", in English letters" : ""}` : null,
     b.genres.length ? `Genres: ${b.genres.slice(0, 5).join(", ")}` : null,
     a.source === "guess" ? null : `Tempo: ${Math.round(a.tempo)} bpm`,
     a.energy === undefined ? null : `Measured by Spotify: energy ${pct(a.energy)}, happiness ${pct(a.valence) ?? "unknown"}, acoustic ${pct(a.acoustic) ?? "unknown"}`,
@@ -230,10 +237,10 @@ export class Director {
   private restUntil = 0;
 
   constructor() {
-    // Version 1.0 used a paid service, so do not leave its key lying around. Plans from before 1.2 have no scenes, so songs are planned afresh.
-    for (const old of ["ai-key", "ai-quality", "ai-limit", "ai-spent", "plans"]) store.drop(old);
+    // Version 1.0 used a paid service, so do not leave its key lying around. Older plans know nothing of worlds and grades, so songs are planned afresh.
+    for (const old of ["ai-key", "ai-quality", "ai-limit", "ai-spent", "plans", "scripts"]) store.drop(old);
     try {
-      for (const [k, v] of JSON.parse(store.get("scripts") ?? "[]")) if (typeof k === "string") this.plans.set(k, v);
+      for (const [k, v] of JSON.parse(store.get("scenes") ?? "[]")) if (typeof k === "string") this.plans.set(k, v);
     } catch {
       /* No saved plans. */
     }
@@ -293,13 +300,15 @@ export class Director {
     this.plans.delete(id);
     this.plans.set(id, { ...pack(r.plan), by: r.model });
     while (this.plans.size > KEEP) this.plans.delete(this.plans.keys().next().value!);
-    store.set("scripts", JSON.stringify([...this.plans]));
+    store.set("scenes", JSON.stringify([...this.plans]));
   }
 }
 
 /** Back to the format the AI answers in, so saved plans go through the same check as fresh ones. */
 export const pack = (p: Plan) => ({
   note: p.note,
+  world: p.world,
+  grade: p.grade,
   color: p.color,
   accent: p.accent,
   sections: p.sections.map((s) => ({ first_line: s.from + 1, style: s.style, energy: Math.round(s.energy * 4) + 1, is_hook: s.hook })),
@@ -313,7 +322,7 @@ export function notes(track: Track, lyrics: Lyrics, plan: Plan, model: string): 
     `Wordplay ${__VERSION__}, ${model}`,
     `${track.title}, ${track.artist} (${lyrics.source}, ${lyrics.lines.length} lines)`,
     `Idea: ${plan.note}`,
-    `Colours: ${plan.color ?? "cover"} and ${plan.accent ?? "cover"}`,
+    `World: ${plan.world ?? "own"}. Grade: ${plan.grade ?? "own"}. Colours: ${plan.color ?? "cover"} and ${plan.accent ?? "cover"}`,
     ...plan.sections.map((s) => `Lines ${s.from + 1} to ${s.to + 1}: ${STYLES[s.style].name}, energy ${Math.round(s.energy * 4) + 1}${s.hook ? ", hook" : ""}`),
     ...(plan.scenes.length ? [`Scenes: ${plan.scenes.map((s) => `${s.line + 1} ${s.place}, ${s.show ?? "empty"}${s.lost ? " (lost)" : ""}`).join("; ")}`] : []),
     `Words: ${plan.moments.map((m) => `${m.line + 1} ${m.word} (${[m.act, m.color].filter(Boolean).join(", ")})`).join("; ")}`,

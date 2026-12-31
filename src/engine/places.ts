@@ -1,4 +1,4 @@
-import { type Palette, type RGBA, lch, toward } from "./color.ts";
+import { type Palette, type RGBA, lch, night, toward } from "./color.ts";
 import type { Place } from "./reader.ts";
 
 /** Helpers every place shares. `cam` is x, y and push; layers further away move less. */
@@ -465,6 +465,308 @@ void main() {
   c += c2 * motes(p, .01, .4, vec2(.7, .05)) * .35;
   o = vec4(finish(c, .34), 1.);
 }`,
+  palace: `
+float dome(vec2 q, float r) { float d = length(q * vec2(1., .86)) - r; d = min(d, max(abs(q.x) - r * .92, abs(q.y + r * .55) - r * .55)); d = min(d, max(abs(q.x) - .012, q.y - r * 1.75) + step(q.y, 0.)); return min(d, length(q - vec2(0., r * 1.5)) - r * .09); }
+void main() {
+  vec2 p = P(.05);
+  vec3 c = mix(c1, c0, smoothstep(-.4, 1., p.y));
+  c += stars(p, .3) * smoothstep(-.1, .6, p.y);
+  c = orb(c, p - vec2(sunx, .42), .2, 1.);
+  vec2 q = P(.22);
+  float d = dome(q - vec2(0., .02), .2);
+  for (float s = -1.; s < 2.; s += 2.) {
+    d = min(d, dome(q - vec2(s * .42, -.1), .11));
+    vec2 m = q - vec2(s * .78, 0.);
+    d = min(d, min(max(abs(m.x) - .035, m.y - .32), dome(m - vec2(0., .36), .055)));
+  }
+  d = min(d, max(abs(q.x) - .7, q.y + .2));
+  c = mix(c, mix(mix(c1, c3, .45), c2, .08), on(d));
+  vec2 w = q * vec2(9., 7.); vec2 wi = floor(w);
+  c += c2 * smoothstep(.3, .1, length((fract(w) - .5) * vec2(1.3, .8))) * step(q.y, -.22) * step(-.55, q.y) * step(abs(q.x), .66) * .75;
+  c = mix(c, mix(c3, c1, .35), step(q.y, -.55));
+  c += c2 * lamp * exp(-abs(q.x - sunx) * 3.) * step(q.y, -.55) * smoothstep(.5, .8, noise(vec2(q.x * 7., q.y * 60. + t))) * .5;
+  // The arcade in front: scalloped arches, with a lamp hanging in each.
+  vec2 g = P(.8);
+  float wide_ = aspect > 1.15 ? aspect * .86 : aspect * 1.7;
+  float ax = g.x / wide_, id = floor(ax + .5), x = (ax - id) * wide_;
+  float h = clamp((g.y - .12) / .62, 0., 1.), half_ = wide_ * .41;
+  float open = half_ * sqrt(max(0., 1. - pow(h, 1.7))) - .035 * abs(sin(h * 9.4 + .4)) * step(.001, h);
+  float arch = max(abs(x) - open, g.y - .74);
+  vec3 stone = mix(c3, c1, .16) * (.8 + .25 * noise(g * 14.));
+  stone = mix(stone, mix(c1, c2, .4), smoothstep(.035, .0, abs(arch - .035)) * .55);
+  float lace = smoothstep(.0, .02, abs(length(fract(vec2(x, g.y) * 11.) - .5) - .32)) ;
+  stone *= mix(.72, 1., lace * step(.8, g.y) + step(g.y, .8));
+  vec2 l = vec2(x + .012 * sin(t * .9 + id), g.y - .52);
+  c = mix(stone, c, on(arch));
+  c = mix(c, c3, on(abs(l.x) - .003) * step(0., l.y) * step(g.y, .74));
+  float lampd = max(abs(l.x) - .045 * (1. - abs(l.y) * 6.) - .012, abs(l.y) - .07);
+  c = mix(c, mix(c2, vec3(1., .85, .55), .4) * 1.15, on(lampd));
+  c += mix(c2, vec3(1., .7, .35), .5) * exp(-length(l) * 6.5) * (.5 + .05 * sin(t * 6. + id * 3.));
+  o = vec4(finish(c, .4), 1.);
+}`,
+  river: `
+void main() {
+  vec2 p = P(.05);
+  float h = -.02;
+  vec3 c = mix(c1, c0, smoothstep(h - .1, .95, p.y));
+  c += stars(p, .22) * smoothstep(.1, .7, p.y);
+  c = orb(c, p - vec2(sunx, .5), .17, 1.);
+  float up = abs(p.y - h);
+  float rip = step(p.y, h) * (noise(vec2(p.x * 6., p.y * 50. + t * 1.2)) - .5) * .09;
+  float x = P(.2).x + rip, id = floor(x * 3.4), f = fract(x * 3.4) - .5, r = h21(vec2(id, seed));
+  float tall = .1 + .3 * r, body = max(abs(f) - .36 * sqrt(max(0., 1. - pow(up / tall, 1.6 + r))), up - tall);
+  float spire = max(abs(f) - .02, up - tall - .06);
+  vec3 bank = mix(c1, c3, .72);
+  vec2 w = vec2(f * 7., up * 26.);
+  bank += mix(c2, vec3(1., .75, .4), .5) * step(.55, h21(floor(w) + id)) * smoothstep(.36, .2, length(fract(w) - .5)) * step(up, tall * .55) * .8;
+  c = mix(c, bank, max(on(body), on(spire)) * mix(1., .55, step(p.y, h)));
+  if (p.y < h) {
+    c = mix(c, mix(c3, c0, .45), .38 + .25 * up);
+    c += c2 * lamp * exp(-abs(p.x - sunx) * (3.6 - up * 2.)) * smoothstep(.5, .78, noise(vec2(p.x * 8., p.y * 58. + t * 1.4))) * .7;
+  }
+  for (int k = 0; k < 5; k++) {
+    float z = float(k) / 4.;
+    vec2 q = P(.25 + .7 * z);
+    float y = h - .1 - .74 * z * z - .03 * z, s = mix(.02, .062, z);
+    float n = mix(7., 2.2, z), u = q.x * n + t * .07 * (1. + z) + float(k) * 3.3, i = floor(u), m = h21(vec2(i, float(k) + seed));
+    vec2 l = vec2((fract(u) - .5 - (m - .5) * .5) / n, q.y - y - .008 * sin(t * 1.3 + i * 2. + float(k)));
+    float on_ = step(.3, m), fl = .85 + .15 * sin(t * 9. + i * 5.);
+    float bowl = max(abs(l.x) - s * (.75 + l.y / s * .5), abs(l.y + s * .18) - s * .24);
+    c = mix(c, mix(c3, vec3(.45, .2, .1), .5), on(bowl) * on_);
+    float flame = length(vec2(l.x * 1.9, l.y - s * .62) * (1. + .3 * step(s * .62, l.y))) - s * .3;
+    c = mix(c, vec3(1., .88, .55), on(flame) * on_);
+    c += vec3(1., .58, .2) * exp(-length(l - vec2(0., s * .5)) / s * 1.25) * on_ * fl * .75;
+    c += vec3(1., .58, .2) * exp(-abs(l.x) / s * 1.7) * smoothstep(0., -s * .3, l.y) * exp(l.y / s * .5) * .4 * on_ * (.5 + .5 * sin(l.y * 210. + t * 5.));
+  }
+  o = vec4(finish(c, .45), 1.);
+}`,
+  mountains: `
+void main() {
+  vec2 p = P(.04);
+  float h = -.36;
+  float ref = step(p.y, h);
+  vec2 q0 = vec2(p.x + ref * (noise(vec2(p.x * 5., p.y * 46. + t * .9)) - .5) * .06, ref > .5 ? 2. * h - p.y : p.y);
+  vec3 c = mix(c1, c0, smoothstep(-.35, 1., q0.y));
+  c += stars(q0, .22) * smoothstep(.2, .8, q0.y);
+  c = orb(c, q0 - vec2(sunx, .52), .15, 1.);
+  c = mix(c, mix(c1, c2, .5), smoothstep(.5, .85, fbm(vec2(p.x * .9 + t * .02, q0.y * 4.) + seed)) * .3);
+  for (int i = 0; i < 3; i++) {
+    float k = float(i) / 2.;
+    float x = (q0.x + cam.x * (.1 + .25 * k)) * (.95 + .5 * k) + float(i) * 4.7 + seed;
+    float r = 0., a = 1., fx = x; for (int j = 0; j < 5; j++) { r += a * (1. - abs(noise(vec2(fx, float(j))) * 2. - 1.)); fx = fx * 2.1 + 3.7; a *= .46; }
+    float x2 = x + .02, r2 = 0.; a = 1.; fx = x2; for (int j = 0; j < 4; j++) { r2 += a * (1. - abs(noise(vec2(fx, float(j))) * 2. - 1.)); fx = fx * 2.1 + 3.7; a *= .46; }
+    float y = h - .02 + (r - .78) * mix(.8, .38, k) + mix(.16, 0., k);
+    float d = q0.y - y;
+    vec3 rock = mix(mix(c1, c3, .5), c3, .35 + .5 * k);
+    float lit_ = smoothstep(-.05, .09, (r2 - r) * (sunx > 0. ? 1. : -1.) + .02 + (noise(vec2(x * 14., q0.y * 14.)) - .5) * .12);
+    float cap = smoothstep(.02, .16 + .12 * noise(vec2(x * 9., q0.y * 7.)), q0.y - mix(.02, .12, k) + .05 * sin(x * 13.)) * (1. - k * .55);
+    rock = mix(rock, mix(c2, vec3(1.), .4) * mix(.5, 1., lit_), cap * .92);
+    rock = mix(rock, rock * 1.35 + c1 * .08, lit_ * (1. - cap) * .5);
+    rock = mix(rock, c1, smoothstep(.0, -.5, d) * .35 * (1. - k));
+    c = mix(c, rock, on(d));
+  }
+  float tx = P(.5).x * 15., ti = floor(tx), tr = h21(vec2(ti, seed)), th = .06 + .1 * tr;
+  float ty = (q0.y - h) / th;
+  c = mix(c, c3 * .85, on(abs(fract(tx) - .5) / 15. - .03 * (1. - ty) * (.65 + .35 * fract(ty * 3.))) * step(ty, 1.) * step(0., ty));
+  if (ref > .5) c = mix(c * .72, c0, .2) + c2 * smoothstep(.62, .85, noise(vec2(p.x * 5., p.y * 70. + t))) * .12;
+  c = mix(c, mix(c1, vec3(1.), .25), exp(-abs(p.y - h) * 15.) * .4);
+  o = vec4(finish(c, .4), 1.);
+}`,
+  street: `
+void main() {
+  vec2 p = P(.12);
+  vec2 v0 = vec2(sunx * .22, .04);
+  vec2 q = p - v0;
+  vec3 c = mix(c1, c0, smoothstep(.0, .75, length(q * vec2(.8, 1.))));
+  c += mix(c2, c1, .3) * exp(-length(q) * 3.2) * .55;
+  float side_ = q.x < 0. ? -1. : 1.;
+  // Two walls of shopfronts running to the far end.
+  float wall = .74, z = wall / max(abs(q.x), .012), y = q.y * z;
+  float street_ = step(q.y * z, -.55);
+  float hgt = .75 + .85 * h21(vec2(floor(z * .9 + side_ * 7.), 3. + seed));
+  float far = exp(-z * .14);
+  if (y < hgt && y > -.55) {
+    vec2 u = vec2(z * 3.1 + side_ * 3., y * 6.2), id = floor(u), f = fract(u);
+    float r = h21(id + side_ * 11. + seed);
+    vec3 b = mix(c3, c1, .2 + .1 * far) * (.86 + .28 * step(.12, fract(y * 9.)) * step(.08, fract(z * 7. + .5 * step(.5, fract(y * 4.5)))));
+    float win = step(.16, f.x) * step(f.x, .84) * step(.2, f.y) * step(f.y, .8);
+    b = mix(b, mix(c2, vec3(1., .78, .45), .4) * (.4 + .5 * r), win * step(.62, r) * smoothstep(1., 1.5, z));
+    vec2 su = vec2(z * 1.5 + side_ * 5., y * 2.6 + .9), si = floor(su), sf = fract(su) - .5;
+    float sr = h21(si + side_ * 17. + seed), sign_ = max(abs(sf.x) - .34, abs(sf.y) - .3 - .1 * sr);
+    vec3 hue = sr < .75 ? c1 : sr < .87 ? c2 : mix(c1, vec3(.2, .9, 1.), .6);
+    float has = step(.52, sr) * step(si.y, 1.5) * step(-.5, si.y) * smoothstep(1.05, 1.6, z);
+    float buzz = .9 + .1 * sin(t * 13. + sr * 50.) * step(.9, sr);
+    b = mix(b, hue * 1.35 * buzz * (.55 + .45 * step(.35, fract(sf.x * 5. + sr * 9.)) * step(abs(sf.y), .16)), has * on(sign_ * .2));
+    b += hue * has * exp(-max(0., sign_) * 9.) * .4 * buzz;
+    c = mix(c, b, far * .92 + .08);
+  }
+  if (q.y < 0. && street_ > .5) {
+    float gz = .55 / max(-q.y, .012), gx = q.x * gz;
+    float farg = exp(-gz * .14);
+    vec3 g = mix(c3, c0, .3);
+    float wet = noise(vec2(gx * 3., gz * 1.2)) * .7 + .3 * noise(vec2(gx * 11., gz * 5.));
+    float sr = h21(vec2(floor(gz * .85 + (gx < 0. ? -5. : 5.)), 1.) + seed);
+    g += (sr < .6 ? c1 : c2) * smoothstep(.25, .75, wet) * exp(-abs(abs(gx) - .6) * 2.4) * .75;
+    g += mix(c2, c1, .3) * exp(-abs(q.x) * 5.) * smoothstep(.3, .9, noise(vec2(q.x * 9., gz * 9. + t * .4)) * .6 + noise(vec2(q.x * 26., gz * 21.)) * .4) * .7;
+    g *= .85 + .15 * step(.08, abs(gx));
+    c = mix(c, g, farg * .95 + .05);
+  }
+  for (int i = 0; i < 4; i++) {
+    float k = float(i), sag = .5 - k * .1 + .16 * q.x * q.x * (1. + k * .3) + .03 * sin(k * 5. + seed);
+    c = mix(c, c3 * .7, smoothstep(.004, .001, abs(q.y - sag)) * .8);
+    float b = fract(q.x * 5. + k * .37) - .5;
+    c += mix(c2, vec3(1., .8, .5), .5) * exp(-length(vec2(b / 5., q.y - sag + .012)) * 70.) * step(1.5, k) * .9;
+  }
+  for (int k = 0; k < 2; k++) {
+    vec2 g = P(.5 + .3 * float(k)); g.x += g.y * .1; g *= vec2(21. - 6. * float(k), 1.2);
+    float r = h21(vec2(floor(g.x), float(k) + 9.)), y1 = fract(g.y + t * (1.7 + r) + r * 7.);
+    c += mix(c1, vec3(.8, .9, 1.), .6) * smoothstep(.07, 0., abs(fract(g.x) - .5)) * smoothstep(0., .05, y1) * smoothstep(.26, .05, y1) * step(.6, r) * .16;
+  }
+  o = vec4(finish(c, .5), 1.);
+}`,
+  beach: `
+float frond(vec2 q, float a, float len, float droop) {
+  q = vec2(q.x * cos(a) + q.y * sin(a), -q.x * sin(a) + q.y * cos(a));
+  float u = clamp(q.x / len, 0., 1.);
+  q.y += droop * u * u;
+  float comb = .5 + .5 * abs(fract(q.x * 46.) - .5) * 2.;
+  return max(abs(q.y + .02 * u) - .055 * sin(u * 3.1) * comb - .004, max(-q.x, q.x - len));
+}
+void main() {
+  vec2 p = P(.06);
+  float h = -.1;
+  vec3 c = mix(c1, c0, smoothstep(h, 1., p.y));
+  c = mix(c, mix(c1, c2, .7), smoothstep(.48, .8, fbm(vec2(p.x * .9 + t * .02, p.y * 4.) + seed)) * .5 * smoothstep(h, .3, p.y));
+  c = orb(c, p - vec2(sunx, h + .3), .24, 0.);
+  if (p.y < h) {
+    float d = h - p.y;
+    c = mix(mix(c1, c0, .5), mix(c0, c3, .35), smoothstep(0., .5, d));
+    c += c2 * lamp * exp(-pow((p.x - sunx) / (.13 + d * .55), 2.)) * smoothstep(.48, .74, noise(vec2(p.x * 11., d * 70. - t * 1.6))) * .95;
+    c += c2 * .12 * smoothstep(.62, .85, noise(vec2(p.x * 5., d * 44. + t)));
+  }
+  vec2 q = P(.7);
+  float tide = -.62 + .035 * sin(t * .55) + .03 * sin(q.x * 2.3 + seed) + .012 * sin(q.x * 7. + t * .8);
+  vec3 sand = mix(mix(c2, c1, .42), c3, .28 + .4 * smoothstep(-.6, -1.1, q.y));
+  sand *= .94 + .1 * noise(q * vec2(9., 40.));
+  c = mix(c, sand * .72, on(q.y - tide - .05));
+  c = mix(c, sand, on(q.y - tide + .05));
+  c = mix(c, mix(c2, vec3(1.), .6), smoothstep(.022, .004, abs(q.y - tide - .05 + .014 * noise(vec2(q.x * 26., t)))) * .85);
+  for (int i = 0; i < 3; i++) {
+    float s = i == 1 ? -1. : 1., k = i == 2 ? .72 : 1.;
+    vec2 b = P(.86) - vec2(-side * s * (aspect * (i == 2 ? .66 : .93)), -1.05);
+    b.x *= side * s;
+    float y = clamp(b.y / (1.45 * k), 0., 1.), bend = .3 * y * y * k + .02 * sin(t * .7 + float(i)) * y;
+    float trunk = max(abs(b.x - bend) - mix(.036, .016, y) * (1. + .12 * step(.5, fract(b.y * 13.))), b.y - 1.45 * k);
+    vec2 top = b - vec2(.3 * k + .02 * sin(t * .7 + float(i)), 1.45 * k);
+    float d = trunk;
+    for (int j = 0; j < 7; j++) { float a = float(j) * .52 - .1 + .05 * sin(t * 1.1 + float(j) * 2. + float(i)); d = min(d, frond(top, a, (.42 + .06 * sin(float(j) * 3.)) * k, (.2 + .13 * abs(cos(a))) * k * (cos(a) > 0. ? 1. : -1.))); }
+    c = mix(c, c3 * .8, on(d));
+  }
+  o = vec4(finish(c, .3), 1.);
+}`,
+  cathedral: `
+float lancet(vec2 q, float w, float h) { return q.y > h ? length(vec2(abs(q.x) + w * .75, q.y - h)) - w * 1.75 : max(abs(q.x) - w, -q.y); }
+void main() {
+  vec2 p = P(.12);
+  vec3 c = mix(c3, c0, .6 + .3 * smoothstep(-1., .8, p.y)) + mix(c1, c2, .4) * exp(-length(p * vec2(.6, .8) - vec2(0., .1)) * 1.6) * .13;
+  c *= .85 + .3 * fbm(p * vec2(5., 9.) + seed);
+  for (int i = 0; i < 5; i++) {
+    float f = float(i) - 2., big = i == 2 ? 1. : .72;
+    vec2 q = p - vec2(f * .52, -.36 + .12 * abs(f));
+    float w = .16 * big, h = .72 * big, d = lancet(q, w, h);
+    vec2 g = q * vec2(17., 13.);
+    float lead = smoothstep(.0, .1, min(abs(fract(g.x + g.y * .5) - .5), abs(fract(g.y - g.x * .5) - .5)) * 1.2 - .02);
+    vec3 pane = mix(mix(c1, c2, h21(floor(vec2(g.x + g.y * .5, g.y - g.x * .5)) + float(i) * 3.)), vec3(1.), .16) * (1.05 + .1 * loud);
+    float rose = length(q - vec2(0., h + .02)) - w * .62;
+    pane = mix(pane, mix(c2, vec3(1.), .4) * (.7 + .3 * cos(atan(q.y - h - .02, q.x) * 8.)), on(rose));
+    c = mix(c, c3 * .55, on(d - .03));
+    c = mix(c, pane * (.25 + .75 * lead) * mix(.65, 1., big), on(d) * smoothstep(.004, .012, abs(q.x)));
+    c += mix(c1, c2, .5) * exp(-max(0., d) * 6.) * .13 * big;
+  }
+  float a = p.x * .8 + p.y * .7;
+  c += mix(c1, c2, .6) * smoothstep(.42, .8, noise(vec2(a * 4. + t * .03, seed))) * smoothstep(1.1, -.7, abs(p.x * .7 + .1)) * (.1 + .1 * fbm(p * 2. - vec2(t * .06, 0.)));
+  vec2 g = P(.7);
+  for (float s = -1.; s < 2.; s += 2.) for (float k = 0.; k < 2.; k++) {
+    float x = g.x - s * aspect * (.94 - k * .3), w = .13 - .045 * k;
+    float cap = w * (1. + .5 * smoothstep(.55, .95, g.y) + .4 * smoothstep(-.78, -.95, g.y));
+    float d = abs(x) - cap, flute = .75 + .25 * cos(x / w * 14.);
+    c = mix(c, mix(c3 * .7, c0, .2 + .15 * k) * flute * (1. + .5 * smoothstep(0., w, -s * x)), on(d));
+  }
+  float fl = -.72;
+  if (g.y < fl) { float z = .3 / (fl - g.y + .12); vec2 ti = vec2(g.x * z * 2.2, z * 3.); c = mix(c3 * .5, c0, .22 + .14 * step(0., sin(ti.x * 3.14) * sin(ti.y * 3.14))); c += c2 * exp(-abs(g.x) * 2.) * .14; }
+  for (int i = 0; i < 14; i++) {
+    float r = place(float(i) + 4.), s = i < 7 ? -1. : 1., x = s * (aspect * .3 + mod(float(i), 7.) * aspect * .1 + .03 * r), hh = .05 + .1 * r;
+    vec2 q = g - vec2(x, fl - .1 - .1 * r);
+    c = mix(c, mix(c2, vec3(.95, .9, .8), .5) * .7, on(max(abs(q.x) - .012, abs(q.y - hh * .5) - hh * .5)));
+    vec2 f = q - vec2(.004 * sin(t * 7. + float(i)), hh + .022);
+    c = mix(c, vec3(1., .9, .6), on(length(f * vec2(2., 1.)) - .015));
+    c += vec3(1., .6, .25) * exp(-length(f) * 17.) * (.4 + .06 * sin(t * 9. + float(i) * 4.));
+  }
+  o = vec4(finish(c, .6), 1.);
+}`,
+  club: `
+void main() {
+  vec2 p = P(.1) - vec2(sunx * .3, .08);
+  float r = length(p * vec2(.82, 1.)), a = atan(p.y, p.x * .82);
+  vec3 c = mix(c3, c0, smoothstep(1.6, .1, r)) + c1 * exp(-r * 1.5) * .16;
+  float six = max(abs(p.x * .82) * .866 + abs(p.y) * .5, abs(p.y));
+  float z = .42 / max(six, .02), u = z + t * .55, id = floor(u), f = fract(u) - .5;
+  float n = h21(vec2(id, seed)), ring = smoothstep(.05, .015, abs(f)) * exp(-z * .13) * smoothstep(.45, .85, z);
+  float chase = .45 + .55 * smoothstep(-.2, .9, sin(a * 3. + id * 1.3 + t * (n < .5 ? 1.6 : -1.6)));
+  c += mix(c1, c2, step(.5, n)) * ring * chase * (.75 + .35 * beat);
+  c += mix(c1, c2, step(.5, n)) * exp(-abs(f) * 9.) * exp(-z * .2) * .26 * smoothstep(.4, .9, z);
+  c += mix(c2, vec3(1.), .4) * exp(-r * 5.) * (.4 + .15 * beat);
+  float haze = .5 + .7 * fbm(p * 1.7 + vec2(t * .09, seed));
+  for (int i = 0; i < 6; i++) {
+    float s = float(i) - 2.5, ang = -1.57 + s * .3 + .34 * sin(t * .7 + float(i) * 1.9);
+    vec2 q = P(.35) - vec2(s * aspect * .34, 1.08), d = vec2(cos(ang), sin(ang));
+    float along = dot(q, d), off = abs(q.x * d.y - q.y * d.x);
+    c += mix(c2, c1, mod(float(i), 2.)) * (smoothstep(.012 + along * .012, 0., off) * .8 + smoothstep(.09 * along, 0., off) * .16) * step(0., along) * exp(-along * .55) * haze;
+  }
+  for (int k = 0; k < 2; k++) {
+    float z2 = float(k);
+    vec2 q = P(.6 + .3 * z2);
+    float m = 6. - 1.8 * z2, i = floor(q.x * m + place(z2)), rnd = h21(vec2(i, z2 + 3.)), fx = (fract(q.x * m + place(z2)) - .5) / m;
+    float top = -.66 - .16 * z2 + .08 * rnd + .04 * beat * step(.3, rnd), up = q.y - top;
+    float d = min(length(vec2(fx, up * .86)) - .043, length(max(abs(vec2(fx, up + .62)) - vec2(.028, .5), 0.)) - .05);
+    float sway = sin(t * 2.4 + rnd * 9.) * .2 * clamp(up + .08, 0., .3);
+    d = min(d, rnd > .45 ? max(abs(abs(fx - sway) - .064) - .0125, max(up - .24, -up - .1)) : 1.);
+    c = mix(c, mix(mix(c0, c1, .2), c3 * .4, .4 + .6 * z2), on(d));
+  }
+  o = vec4(finish(c, .45), 1.);
+}`,
+  train: `
+void main() {
+  vec2 p = P(.3);
+  p.y += .006 * sin(t * 7.3) + .004 * sin(t * 17.);
+  vec2 w = p - vec2(side * aspect * .3, .16), size = vec2(aspect * .56, .56);
+  vec2 q = P(.05); float go = t * .5;
+  vec3 v0 = mix(c1, c0, smoothstep(-.35, .85, q.y));
+  v0 += stars(q, .2) * smoothstep(.2, .7, q.y) * .8;
+  v0 = orb(v0, q - vec2(sunx, .4), .13, 1.);
+  for (int i = 0; i < 4; i++) {
+    float k = float(i) / 3., x = q.x + go * (.12 + 1.1 * k * k) + float(i) * 6.;
+    float y = -.02 - .36 * k + (fbm(vec2(x * (1.1 + .6 * k), float(i) + seed)) - .47) * (.55 - .25 * k);
+    vec3 l = mix(mix(c1, c3, .45), c3, k);
+    v0 = mix(v0, l, on(q.y - y));
+    vec2 s = vec2(x * 7., (q.y - y + .05) * 30.);
+    v0 += mix(c2, vec3(1., .8, .5), .5) * step(.93, h21(floor(s) + float(i))) * smoothstep(.4, .1, length(fract(s) - .5)) * step(q.y, y - .02) * step(y - .16, q.y) * .9;
+  }
+  float px = fract(q.x * .32 + go * .85) - .5;
+  v0 = mix(v0, c3 * .7, smoothstep(.024, .008, abs(px)) * .85);
+  float drop = noise(vec2(p.x * 40. + p.y * 22. + t * 1.5, p.y * 9. - t * .6));
+  v0 += vec3(.8, .9, 1.) * smoothstep(.9, .97, drop) * .12;
+  vec2 a = abs(w) - size + .1; float d = length(max(a, 0.)) + min(max(a.x, a.y), 0.) - .1;
+  vec3 c = mix(c3, c1, .24) * (1. - .22 * p.y) * (1. + .05 * step(.5, fract(p.y * 9.)));
+  c += c2 * exp(-max(0., d) * 5.) * .16;
+  c = mix(c, mix(c3, c1, .34), on(d - .055)); c = mix(c, c3 * .6, on(d - .02));
+  c = mix(c, v0 + vec3(1.) * smoothstep(.05, .0, abs(w.x * .8 + w.y - .25)) * .035, on(d));
+  c = mix(c, mix(c3, c1, .3), on(abs(w.y - .12) - .012) * step(d, 0.));
+  vec2 g = P(.7);
+  c = mix(c, mix(c3 * .7, c1, .12), on(g.y + .74 + .02 * sin(g.x * 2.)));
+  c += c2 * smoothstep(.5, .0, abs(g.x - side * aspect * .3)) * step(g.y, -.74) * .08;
+  o = vec4(finish(c, .55), 1.);
+}`,
 };
 export const placeSource = (p: Place) => HEAD + BODY[p];
 
@@ -486,12 +788,23 @@ const TONES: Record<Place, readonly [Tone, Tone, Tone, Tone]> = {
   stage: [[0.15, 0.1, 300, 0.2], [0.55, 0.23, 330, 0.15], [0.82, 0.16, 200, 0.2], [0.05, 0.03, 290, 0.3]],
   heaven: [[0.45, 0.13, 270, 0.4], [0.82, 0.11, 60, 0.6], [0.96, 0.09, 88, 0.85], [0.5, 0.13, 330, 0.4]],
   underwater: [[0.36, 0.12, 225, 0.7], [0.66, 0.13, 200, 0.7], [0.92, 0.1, 190, 0.7], [0.1, 0.05, 245, 0.7]],
+  palace: [[0.2, 0.1, 290, 0.45], [0.5, 0.15, 340, 0.4], [0.9, 0.12, 78, 0.7], [0.12, 0.06, 320, 0.45]],
+  river: [[0.16, 0.08, 275, 0.5], [0.44, 0.13, 320, 0.4], [0.9, 0.1, 80, 0.7], [0.09, 0.04, 285, 0.5]],
+  mountains: [[0.34, 0.11, 265, 0.55], [0.74, 0.12, 35, 0.45], [0.95, 0.06, 80, 0.7], [0.18, 0.06, 265, 0.55]],
+  street: [[0.12, 0.07, 280, 0.35], [0.5, 0.2, 340, 0.15], [0.84, 0.15, 60, 0.25], [0.07, 0.03, 280, 0.4]],
+  beach: [[0.52, 0.13, 235, 0.55], [0.82, 0.14, 45, 0.55], [0.95, 0.1, 85, 0.75], [0.2, 0.07, 250, 0.45]],
+  cathedral: [[0.17, 0.05, 275, 0.35], [0.5, 0.17, 300, 0.12], [0.85, 0.14, 65, 0.25], [0.08, 0.03, 275, 0.4]],
+  club: [[0.12, 0.08, 290, 0.15], [0.58, 0.25, 330, 0.08], [0.8, 0.18, 200, 0.12], [0.05, 0.03, 290, 0.2]],
+  train: [[0.24, 0.08, 270, 0.45], [0.55, 0.12, 330, 0.35], [0.91, 0.08, 78, 0.65], [0.11, 0.04, 275, 0.4]],
   desert: [[0.4, 0.13, 330, 0.5], [0.76, 0.15, 50, 0.7], [0.94, 0.12, 85, 0.85], [0.27, 0.11, 25, 0.7]],
 };
 /** Places bright enough that white words need help. */
-export const BRIGHT: ReadonlySet<Place> = new Set(["field", "sky", "snow", "heaven", "desert"]);
+export const BRIGHT: ReadonlySet<Place> = new Set(["field", "sky", "snow", "heaven", "desert", "beach"]);
 
-/** A place in this song's colours: its own light, leaning towards the album cover. */
-export function lightOf(place: Place, pal: Palette): [RGBA, RGBA, RGBA, RGBA] {
-  return TONES[place].map(([l, c, h, k], i) => lch(l, c * (0.55 + 0.45 * pal.vivid), toward(i === 2 ? pal.h2 : pal.h1, h, k))) as [RGBA, RGBA, RGBA, RGBA];
+/** A place in this song's colours. `insist` is how much of its natural colour it keeps: 1 all, 0 none. */
+export function lightOf(place: Place, pal: Palette, insist = 1): [RGBA, RGBA, RGBA, RGBA] {
+  // Daylight mixed halfway with another hue only turns grey, so sunny places keep most of their own colour.
+  if (BRIGHT.has(place)) insist = pal.mono ? insist : 0.8 + 0.4 * insist;
+  // Sky from the first colour, horizon leaning to the third, light from the second: three hues of this song in every scene.
+  return TONES[place].map(([l, c, h, k], i) => lch(l, c * (0.55 + 0.45 * pal.vivid), (l < 0.5 ? night : (x: number) => x)(toward([pal.h1, toward(pal.h1, pal.h3 ?? pal.h1, 0.55), pal.h2, pal.h1][i]!, h, k * insist)))) as [RGBA, RGBA, RGBA, RGBA];
 }

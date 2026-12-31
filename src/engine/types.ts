@@ -1,4 +1,6 @@
 import type { IconName } from "../generated/icons.ts";
+import type { Identity, Voice } from "./identity.ts";
+import type { Lang } from "./language.ts";
 import type { Act } from "./plan.ts";
 import type { Tableau } from "./reader.ts";
 
@@ -8,6 +10,8 @@ export interface Track {
   id: string;
   title: string;
   artist: string;
+  /** Everyone credited, when that is more than the first artist. */
+  singers?: string;
   album: string;
   duration: number;
   cover: string | null;
@@ -17,6 +21,8 @@ export interface Track {
 
 export interface Word {
   text: string;
+  /** What it means, as one plain English word, whatever language it is in. "-" is a small word, "" an unknown one. */
+  mean?: string;
   start: number;
   end: number;
   /** 0..1: how much this word deserves to be shouted. */
@@ -36,6 +42,9 @@ export interface Line {
   words: Word[];
 }
 export interface Lyrics {
+  /** The main language, and whether that is Punjabi rather than Hindi. */
+  lang?: Lang;
+  punjabi?: boolean;
   lines: Line[];
   /** "word": real word timing. "line": lines are timed, words are estimated. "none": nothing we can sync to. */
   sync: "word" | "line" | "none";
@@ -56,7 +65,7 @@ export interface Analysis {
   acoustic?: number;
 }
 
-export const LYRIC_STYLES = ["blocks", "tower", "tunnel", "doodle", "cutout", "rain", "neon", "laser", "torn", "petals", "pixel", "story", "stardust", "comic"] as const;
+export const LYRIC_STYLES = ["blocks", "tower", "tunnel", "doodle", "cutout", "rain", "neon", "laser", "torn", "petals", "pixel", "story", "stardust", "comic", "portrait"] as const;
 export type LyricStyle = (typeof LYRIC_STYLES)[number];
 /** "pulse" is the visualizer for songs and stretches without lyrics. */
 export type StyleId = LyricStyle | "pulse";
@@ -80,11 +89,16 @@ export interface Scene {
   end: number;
   shots: Shot[];
   kind: "title" | "verse" | "chorus" | "break";
+  /** Which of the palette's three castings lights this scene. */
+  role?: number;
   /** 0..1, set by the AI director. Scales how hard the scene moves. */
   energy?: number;
   seed: number;
 }
 export interface Edit {
+  /** What kind of song this is, and how its words are lettered. */
+  identity: Identity;
+  voices: readonly Voice[];
   scenes: Scene[];
   main: StyleId;
   chorus: StyleId;

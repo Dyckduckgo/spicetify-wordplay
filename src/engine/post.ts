@@ -1,3 +1,4 @@
+import type { Developed } from "./grade.ts";
 import { BG_VS } from "./shaders.ts";
 import type { Renderer } from "./renderer.ts";
 import type { StyleId } from "./types.ts";
@@ -11,7 +12,7 @@ const SECONDS: Record<Cut, number> = { none: 0, whip: 0.42, zoom: 0.5, ink: 0.7,
 const FITS: Record<StyleId, readonly Cut[]> = {
   blocks: ["zoom", "whip", "slices"], tower: ["slices", "whip", "zoom"], tunnel: ["zoom", "ink", "whip"], doodle: ["iris", "tear", "ink"], cutout: ["tear", "slices", "iris"],
   rain: ["ink", "zoom"], neon: ["glitch", "whip", "ink"], laser: ["glitch", "zoom", "slices"], torn: ["tear", "slices", "glitch"], petals: ["ink", "iris"], pixel: ["mosaic"], pulse: ["zoom", "ink", "iris"],
-  story: ["ink", "whip", "iris", "zoom"], stardust: ["ink", "zoom"], comic: ["tear", "whip", "slices"],
+  story: ["ink", "whip", "iris", "zoom"], stardust: ["ink", "zoom"], comic: ["tear", "whip", "slices"], portrait: ["slices", "whip", "ink", "tear"],
 };
 /** `n` counts the scenes, so one song uses each fitting transition in turn. */
 export const cutFor = (from: StyleId, to: StyleId, n: number, steady: boolean): { cut: Cut; seconds: number } => {
@@ -20,7 +21,7 @@ export const cutFor = (from: StyleId, to: StyleId, n: number, steady: boolean): 
 };
 /** How strongly bright parts bleed light. Paper does not glow. */
 export const GLOW: Record<StyleId, number> = {
-  blocks: 0.12, tower: 0.18, tunnel: 0.4, doodle: 0, cutout: 0, rain: 0.25, neon: 0.75, laser: 0.7, torn: 0, petals: 0.45, pixel: 0.22, pulse: 0.45, story: 0.55, stardust: 0.9, comic: 0,
+  blocks: 0.12, tower: 0.18, tunnel: 0.4, doodle: 0, cutout: 0, rain: 0.25, neon: 0.75, laser: 0.7, torn: 0, petals: 0.45, pixel: 0.22, pulse: 0.45, story: 0.55, stardust: 0.9, comic: 0, portrait: 0.22,
 };
 
 const POST_FS = `#version 300 es
@@ -28,7 +29,8 @@ precision highp float;
 in vec2 v; out vec4 o;
 uniform sampler2D from, to, glow;
 uniform float p, kind, hit, bloom, seed, aspect, t;
-uniform vec3 edge;
+uniform vec3 edge, gShadow, gLight;
+uniform vec4 g1, g2; // saturation, contrast, lift, tone; vignette, grain
 float h21(vec2 q) { q = fract(q * vec2(123.34, 456.21)); q += dot(q, q + 45.32); return fract(q.x * q.y); }
 float noise(vec2 q) {
   vec2 i = floor(q), f = fract(q); f = f * f * (3. - 2. * f);
@@ -110,6 +112,17 @@ void main() {
     c *= 1. - .55 * exp(-d * 22.) * step(0., d) * (1. - e * .5);
   } else c = mix(A(u), B(u), smoothstep(0., 1., p));
   c += texture(glow, u).rgb * bloom;
+  float L = dot(c, vec3(.2126, .7152, .0722));
+  c = mix(vec3(L), c, g1.x);
+  // Contrast bends around mid grey, and never clips hard.
+  c = mix(c, smoothstep(-.02, 1.02, c), clamp((g1.y - 1.) * 2.4, 0., 1.));
+  c = mix(c, .5 + (c - .5) * .72, clamp((1. - g1.y) * 2.4, 0., 1.));
+  L = dot(max(c, 0.), vec3(.2126, .7152, .0722));
+  vec3 toned = mix(gShadow, gLight, smoothstep(.08, .8, L)) * L;
+  c = mix(c, mix(toned, sqrt(max(toned * max(c, 0.), 0.)), .35), g1.w);
+  c = c * (1. - g1.z) + g1.z * mix(gShadow, vec3(1.), .5);
+  c *= 1. - g2.x * pow(length((v - .5) * vec2(1.15, 1.2)), 2.2);
+  c += (h21(gl_FragCoord.xy * .73 + fract(t * 7.3) * 61.) - .5) * g2.y;
   o = vec4(c, 1.);
 }`;
 
@@ -238,7 +251,7 @@ export class Post {
     this.r.fullscreen();
   }
 
-  present(o: { cut: Cut; p: number; hit: number; bloom: number; seed: number; t: number; edge: readonly number[] }) {
+  present(o: { cut: Cut; p: number; hit: number; bloom: number; seed: number; t: number; edge: readonly number[]; look: Developed }) {
     const gl = this.gl;
     const now = this.sheets[1]!;
     const moving = o.cut !== "none" && o.p < 1 && !!this.sheets[0];
@@ -268,6 +281,11 @@ export class Post {
     gl.uniform1f(at("aspect"), this.r.aspect);
     gl.uniform1f(at("t"), o.t);
     gl.uniform3f(at("edge"), o.edge[0]!, o.edge[1]!, o.edge[2]!);
+    const g = o.look;
+    gl.uniform3f(at("gShadow"), ...g.shadow);
+    gl.uniform3f(at("gLight"), ...g.light);
+    gl.uniform4f(at("g1"), g.sat, g.contrast, g.lift, g.tone);
+    gl.uniform4f(at("g2"), g.vignette, g.grain, 0, 0);
     this.r.fullscreen();
     gl.enable(gl.BLEND);
     gl.activeTexture(gl.TEXTURE0);

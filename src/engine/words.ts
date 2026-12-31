@@ -1,12 +1,13 @@
 import type { IconName } from "../generated/icons.ts";
 import type { Act } from "./plan.ts";
+import type { Word } from "./types.ts";
 
 // Words that can turn into a picture. English first, plus common song words from a few other languages.
 const PICTURES: Partial<Record<IconName, string>> = {
   star: "सितारा सितारे तारा तारे तारों star stars starlight superstar estrella estrellas sitara sitare tara taare",
   "shooting-star": "shooting shootin comet meteor",
-  heart: "दिल प्यार इश्क़ मोहब्बत मुहब्बत heart hearts love loved lover lovers loving amor corazon dil pyaar pyar ishq mohabbat coeur amour",
-  "heart-break": "heartbreak heartbroken heartbreaker broken breakup",
+  heart: "heartbeat darling heart hearts love loved lover lovers loving amor corazon dil pyaar pyar ishq mohabbat coeur amour",
+  "heart-break": "separated betrayal heartbreak heartbroken heartbreaker broken breakup",
   car: "car cars drive driving drove ride ridin whip benz bmw porsche lambo ferrari bentley cadillac carro gaadi",
   sneaker: "shoe shoes sneaker sneakers kicks jordans nikes nike yeezys",
   fire: "आग fire fires flame flames burn burning burnt burns blaze fuego aag lit",
@@ -29,7 +30,7 @@ const PICTURES: Partial<Record<IconName, string>> = {
   key: "key keys",
   phone: "phone call calling called calls telephone ring ringing dial",
   clock: "वक़्त पल time clock hour hours minute minutes seconds tiempo waqt",
-  "music-notes": "music song songs melody sing singing sang tune musica gaana",
+  "music-notes": "drum flute music song songs melody sing singing sang tune musica gaana",
   microphone: "mic microphone rap",
   guitar: "guitar guitars",
   "piano-keys": "piano",
@@ -94,17 +95,17 @@ const PICTURES: Partial<Record<IconName, string>> = {
   "t-shirt": "shirt jacket clothes jeans",
   "high-heel": "heels stilettos",
   handbag: "bag purse gucci prada",
-  "hands-praying": "रब ख़ुदा दुआ मौला rab maula dua",
+  "hands-praying": "prayer pray promise rab maula dua",
   cross: "god jesus lord heaven angel angels holy church hell pray dios rabba",
   smiley: "हँसी मुस्कान smile smiling smiles happy laugh laughing laughter sonrisa",
-  "smiley-sad": "sad lonely alone sorry triste tanha",
+  "smiley-sad": "sorrow sad lonely alone sorry triste tanha",
   "hand-fist": "fight fighting fighter strong punch",
   "hand-peace": "peace",
   "magic-wand": "magic magical spell",
   balloon: "balloon balloons",
   gift: "gift present",
   cake: "birthday cake",
-  confetti: "party parties celebrate celebration fiesta",
+  confetti: "festival fireworks wedding party parties celebrate celebration fiesta",
   "disco-ball": "नाच dance dancing dancin dancer disco club baila bailar naach nacho",
   lamp: "light lights lamp lucer roshni",
   television: "tv television screen movie movies",
@@ -120,7 +121,7 @@ const PICTURES: Partial<Record<IconName, string>> = {
   robot: "robot machine",
   "ice-cream": "sweet candy sugar honey",
   cherries: "cherry cherries",
-  bandaids: "दर्द hurt pain hurting scar scars wound dard",
+  bandaids: "hurt pain hurting scar scars wound dard",
   link: "chain chains",
   flag: "flag",
   "speaker-high": "loud louder bass noise scream screaming shout",
@@ -141,6 +142,8 @@ export const bare = (w: string) =>
     .normalize("NFC")
     .replace(/['’]s$/u, "")
     .replace(/[^\p{L}\p{N}\p{M}]/gu, "");
+/** What a word means, for looking things up. Words that were never part of a lyric line stand for themselves. */
+export const sense = (w: Pick<Word, "text" | "mean">) => w.mean ?? bare(w.text);
 const LOOKUP = new Map<string, IconName>();
 for (const [icon, list] of Object.entries(PICTURES)) for (const w of list!.split(" ")) LOOKUP.set(bare(w), icon as IconName);
 export const iconFor = (w: string): IconName | undefined => LOOKUP.get(bare(w));
@@ -180,22 +183,22 @@ export const isFiller = (w: string) => FILLER.has(bare(w));
 const set = (s: string) => new Set(s.split(/\s+/).map(bare));
 export const MOODS = {
   sad: set(
-    `cry crying tears tear lonely alone goodbye miss missing gone sorry hurt hurts pain broken heartbreak sad lost leave leaving left cold
+    `sorrow separated betrayal far death poison memory forget cry crying tears tear lonely alone goodbye miss missing gone sorry hurt hurts pain broken heartbreak sad lost leave leaving left cold
     die dying empty regret fade fading without apart triste llorar soledad tanha judaa dard aansu bichhad
     दर्द आँसू तन्हा जुदा जुदाई रोना अलविदा बिछड़ ग़म`,
   ),
   hype: set(
-    `money run fight win king boss power fire bang gang shoot shootin gun kill rich cash racks whip flex hustle beast wild loud bitch
+    `gun enemy sword anger lion brother money run fight win king boss power fire bang gang shoot shootin gun kill rich cash racks whip flex hustle beast wild loud bitch
     fuck shit damn bounce drop turnt savage war hard`,
   ),
   love: set(
-    `love heart kiss baby hold touch forever yours mine darling lips eyes close tender amor corazon beso dil pyaar ishq mohabbat jaan
+    `darling together hug lips heartbeat wedding beautiful meet soul love heart kiss baby hold touch forever yours mine darling lips eyes close tender amor corazon beso dil pyaar ishq mohabbat jaan
     sanam saath tere tera
     दिल प्यार इश्क़ मोहब्बत जान सनम साथ तेरे तेरा तेरी`,
   ),
-  party: set(`dance dancing party tonight club dj floor hands jump move body music celebrate fiesta baila weekend shake groove disco naach`),
-  night: set(`night midnight tonight moon stars lights neon city dark dream dreams drive highway streets luna noche raat chand
+  party: set(`drum festival clap drunk dance dancing party tonight club dj floor hands jump move body music celebrate fiesta baila weekend shake groove disco naach`),
+  night: set(`wake sleep darkness night midnight tonight moon stars lights neon city dark dream dreams drive highway streets luna noche raat chand
     रात चाँद शहर ख़्वाब`),
-  playful: set(`sunshine summer happy smile sweet candy sugar funny silly colour color colors yellow blue pink bubble ice cream cherry friends`),
+  playful: set(`laugh butterfly kite childhood swing flower sunshine summer happy smile sweet candy sugar funny silly colour color colors yellow blue pink bubble ice cream cherry friends`),
 };
 export type Mood = keyof typeof MOODS;

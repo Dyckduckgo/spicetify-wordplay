@@ -39,13 +39,17 @@ If you later install it from the Marketplace, remove this copy with `spicetify c
 
 <p align="center"><img src="media/scenes.webp" alt="A couple under the moon, a car driving into the sunset, a person falling through the clouds, and lanterns rising at night" width="840"></p>
 
-**Story** reads each line and paints it: 16 places, from a rainy hill to a concert stage, and more than 40 people and things to put in them. "Love" can be two people under the moon. "Broken" cracks the picture like glass. When the lyrics move somewhere else, so does the scene.
+**Story** reads each line and paints it: 24 places, from a rainy hill to a palace courtyard, and more than 55 people and things to put in them. "Love" can be two people under the moon. "Broken" cracks the picture like glass. When the lyrics move somewhere else, so does the scene.
 
-It works with built-in rules in English, and with common Hindi and Spanish song words. Turn on the [AI director](#ai-director-optional-free) and it understands the song itself, in many languages.
+It works with built-in rules in English, Hindi, Punjabi and Spanish. Hindi in English letters is read as Hindi, so "door" means far away and not a door. Turn on the [AI director](#ai-director-optional-free) and it understands the song itself, in many languages.
 
-## Fourteen looks
+## It looks like the artist
 
-Auto mixes several in every song, saves one for the chorus, and avoids repeating itself. You can also lock a favorite. The fifteenth is a visualizer for songs without lyrics.
+Wordplay knows a few hundred artists and places everyone else by genre, language and lyrics. Bollywood romance gets palaces, river lamps and script lettering. Metal gets a cathedral and blackletter. Every song takes its colors from its cover and is graded like a film, from faded stock to neon. The last line of the menu says what a song was taken for.
+
+## Fifteen looks
+
+Auto mixes several in every song, saves one for the chorus, and avoids repeating itself. You can also lock a favorite. The sixteenth is a visualizer for songs without lyrics. **Spotlight** prints the artist's own picture from Spotify in the song's colors.
 
 <table>
 <tr>
@@ -110,7 +114,7 @@ Paste the key in the menu under **AI director**. Wordplay works out which servic
 
 ## Privacy
 
-There is no tracking and no Wordplay server. While Wordplay is open, it looks up lyrics by sending the title, artist, album, length and recording code of the current and next song to [LRCLIB](https://lrclib.net) and [lrc.red](https://lrc.red). Lyrics, beat and mood data also come from Spotify. The AI director sends more to the service you choose, as described above, and only if you turn it on.
+There is no tracking and no Wordplay server. While Wordplay is open, it looks up lyrics by sending the title, artist, album, length and recording code of the current and next song to [LRCLIB](https://lrclib.net) and [lrc.red](https://lrc.red). Lyrics, beat and mood data, genres and the artist's picture also come from Spotify. The AI director sends more to the service you choose, as described above, and only if you turn it on.
 
 ## Flashing lights
 
@@ -139,6 +143,6 @@ New styles are welcome: each one is a single file in `src/styles`. The places an
 
 ## Credits
 
-Lyrics by the [LRCLIB](https://lrclib.net) and [lrc.red](https://lrc.red) communities. Small icons by [Phosphor](https://phosphoricons.com). Fonts and other parts are listed in [NOTICE.md](NOTICE.md).
+Lyrics by the [LRCLIB](https://lrclib.net) and [lrc.red](https://lrc.red) communities. Fonts and other parts are listed in [NOTICE.md](NOTICE.md).
 
 Wordplay is a fan project. It is not affiliated with or endorsed by Spotify, Spicetify, Google or Groq. Its code is under the [MIT License](LICENSE).

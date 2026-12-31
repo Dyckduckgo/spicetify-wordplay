@@ -2,13 +2,13 @@ import { type RGBA, lch, loud, luma, toward } from "../engine/color.ts";
 import { TAU, Xf, clamp, inCubic, outBack, outExpo, pick, prog, rand, range, wobble } from "../engine/math.ts";
 import type { Shot } from "../engine/types.ts";
 import { type Frame, type Style, acted, live, row, rows, show, warmWords } from "./common.ts";
-import { still } from "./story.ts";
+import { figure, figureOf, still } from "./figure.ts";
 
 type Pt = readonly [number, number];
 const INK: RGBA = [0.07, 0.05, 0.1, 1];
 const PAPER: RGBA = [0.985, 0.965, 0.92, 1];
 /** Colours handed to the painted figures: dark clothes, a little warm light on their edges. */
-const INKS: RGBA[] = [INK, [0.95, 0.35, 0.25, 1], [1, 0.82, 0.35, 1], INK];
+const INKS: readonly [RGBA, RGBA, RGBA, RGBA] = [INK, [0.95, 0.35, 0.25, 1], [1, 0.82, 0.35, 1], INK];
 
 /** Panels, speech balloons and action bursts, a new page layout for every phrase. */
 export const comic: Style = {
@@ -52,8 +52,7 @@ function page(f: Frame, s: Shot | null, out: number) {
   const hues = [pal.h1, pal.h2, toward(pal.h1, pal.h2, 0.5) + 180, 88];
   const main = loud(pick(hues, seed, 1));
   const second = loud(pick(hues.slice(1), seed, 2));
-  const actor = s?.tableau?.cast.find((a) => still(a.thing) && a.at > s.start - 1.5);
-  const pic = actor && s && { drawn: still(actor.thing)!, start: Math.max(s.start, actor.at) };
+  const pic = s && figureOf(s);
   const wideEnough = half > 1.15;
   const x0 = -half + m;
   const x1 = half - m;
@@ -73,13 +72,10 @@ function page(f: Frame, s: Shot | null, out: number) {
     panel(f, b!, slide, second, seed + 5, true);
     const [cx, cy, bw, bh] = middle(b!);
     const q = outBack(prog(t, pic.start, 0.4), 1.6);
-    const [id, mode, frame] = pic.drawn;
     // Black ink on a bright burst, like a printed panel.
-    const big = Math.min((bw * 0.86) / frame[2], (bh * 0.86) / frame[3]);
     if (q > 0) {
       burst(f, slide.t(cx, cy).rz(range(seed, 8, -0.1, 0.1)).s(q * (1 + 0.05 * f.beat * f.motion)), Math.min(bw, bh) * 0.6, PAPER, seed);
-      const at = slide.t(cx - (frame[0] + frame[2] / 2) * big, cy - (frame[1] + frame[3] / 2) * big).s(big);
-      r.prop(id, at, [frame[0] - 0.5, frame[1] - 0.5, frame[2] + 1, frame[3] + 1], INKS, { t: Math.floor(t * 12) / 12, age: Math.max(0, t - pic.start), beat: f.beat, seed, mode, alpha: clamp(q) * (1 - out), lit: [0.4, 1], sil: INK });
+      figure(f, s, slide.t(cx, cy), bw * 0.86, bh * 0.86, INKS, { fps: 12, alpha: 1 - out });
     }
     lettering(f, s, off, a!, out, main);
   } else {

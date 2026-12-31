@@ -8,14 +8,16 @@ import { buildAnalysis } from "../engine/analysis.ts";
 import { STYLES } from "../styles/index.ts";
 import { Director, DirectorError, SERVICES, notes, readKey } from "./ai.ts";
 import css from "./player.css";
+import { describeIdentity } from "../engine/identity.ts";
 import { INTENSITIES, type Lock, Settings } from "./settings.ts";
-import { findAnalysis, findGenres, findLyrics, loadCover, pixels } from "./sources.ts";
+import { findAnalysis, findFacts, findLyrics, loadCover, pixels } from "./sources.ts";
 import { S, currentTrack, nextTrack, sleep, store } from "./spotify.ts";
 
 interface Song {
   lyrics: Lyrics | null;
   analysis: Analysis;
   genres: string[];
+  photo: string | null;
 }
 
 const svg = (d: string) => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -35,9 +37,9 @@ function study(t: Track): Promise<Song> {
   let p = songs.get(t.uri);
   if (!p) {
     p = (async () => {
-      const [{ lyrics, retry }, genres] = await Promise.all([findLyrics(t), findGenres(t)]);
+      const [{ lyrics, retry }, facts] = await Promise.all([findLyrics(t), findFacts(t)]);
       if (retry) songs.delete(t.uri);
-      return { lyrics, genres, analysis: await findAnalysis(t, lyrics) };
+      return { lyrics, ...facts, analysis: await findAnalysis(t, lyrics) };
     })();
     songs.set(t.uri, p);
     p.catch(() => songs.delete(t.uri));
@@ -344,6 +346,7 @@ export class Player {
       const song = await study(t);
       if (!still()) return;
       this.song = song;
+      void loadCover(song.photo).then((img) => still() && this.stage?.setPhoto(img));
       this.plan = this.ai.on && song.lyrics ? this.ai.saved(t, song.lyrics) : null;
       this.root!.dataset.sync = song.lyrics?.sync ?? "none";
       this.perform();
@@ -373,10 +376,12 @@ export class Player {
       intensity: set.intensity,
       remix: set.remix(track.id),
       plan: this.plan,
+      photo: song ? !!song.photo : undefined,
     });
     if (edit.main !== "pulse") this.recent = [{ uri: track.uri, style: edit.main }, ...this.recent.filter((r) => r.uri !== track.uri)].slice(0, 4);
-    this.stage?.play({ track: t, edit, analysis: song?.analysis ?? buildAnalysis(null, null, null, duration), palette: this.colours(palette), intensity: set.intensity, steady: set.steady, delay: set.delay(track.id) });
+    this.stage?.play({ track: t, edit, analysis: song?.analysis ?? buildAnalysis(null, null, null, duration), palette: this.colours(palette), intensity: set.intensity, steady: set.steady, delay: set.delay(track.id), grade: this.plan?.grade, chosen: !!(this.plan?.color || this.plan?.accent) });
     this.directed = !!edit.directed;
+    this.kind = song ? describeIdentity(edit.identity, song.lyrics) : "";
     this.labels(edit.main);
     if (song) console.info(`[wordplay] ${edit.why} Lyrics: ${song.lyrics?.source ?? "none"} (${song.lyrics?.sync ?? "none"}). Beats: ${song.analysis.source}, ${Math.round(song.analysis.tempo)} bpm.`);
     return edit;
@@ -499,6 +504,7 @@ export class Player {
     return line ? Math.min(4, line.end + 0.2 - at) : 0;
   }
 
+  private kind = "";
   private main: StyleId | undefined;
   private directed = false;
   private labels(main?: StyleId) {
@@ -538,7 +544,7 @@ export class Player {
     const words = { word: "word by word", line: "line by line", none: "not synced" };
     const beat = { analysis: "real beats from Spotify", tempo: "tempo from Spotify", guess: "estimated" };
     root.querySelector(".wp-info")!.textContent = song
-      ? `Lyrics: ${song.lyrics ? `${song.lyrics.source}, ${song.lyrics.instrumental ? "instrumental" : words[song.lyrics.sync]}` : "none found"}. Beat: ${beat[song.analysis.source]}, ${Math.round(song.analysis.tempo)} bpm.`
+      ? `Lyrics: ${song.lyrics ? `${song.lyrics.source}, ${song.lyrics.instrumental ? "instrumental" : words[song.lyrics.sync]}` : "none found"}. Beat: ${beat[song.analysis.source]}, ${Math.round(song.analysis.tempo)} bpm. ${this.kind}`
       : "";
   }
   private deck() {

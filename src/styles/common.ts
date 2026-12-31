@@ -24,6 +24,8 @@ export interface Frame {
   motion: number;
   /** Avoid sudden brightness changes. */
   steady: boolean;
+  /** How much of a place's natural colour this song's grade keeps. */
+  insist: number;
 }
 /** Every style is a pure function of the song position, so pausing and seeking always look right. */
 export interface Style {
@@ -31,12 +33,11 @@ export interface Style {
   name: string;
   draw(f: Frame): void;
   /** Prepares this shot's letters one piece at a time, ahead of when they are needed. */
-  warm(r: Renderer, shot: Shot): Iterable<unknown>;
+  warm(r: Renderer, shot: Shot, edit: Edit): Iterable<unknown>;
 }
 export function* warmWords(r: Renderer, shot: Shot, fonts: FontId[], upper = false) {
   for (const w of shot.words) {
     for (const font of fonts) yield r.measure(show(w, upper), font);
-    if (w.icon) yield r.glyphs.icon(w.icon);
   }
 }
 

@@ -43,7 +43,7 @@ export const pulse: Style = {
     else {
       const s = size / 2;
       r.poly([[-s, -s], [s, -s], [s, s], [-s, s]], card, lch(0.5, c, pal.h1, enter));
-      r.icon("vinyl-record", card.rz(t * -0.8), size * 0.8, { color: lch(0.95, 0.03, pal.h1), alpha: enter });
+      for (const [k, l] of [[0.44, 0.12], [0.36, 0.17], [0.28, 0.12], [0.15, 0.8], [0.03, 0.1]] as const) r.disc(card, size * k, lch(l, 0.03, pal.h1, enter), 48);
     }
 
     const line = (text: string, font: "wide" | "slant", cap: number, py: number, wait: number, alpha: number) => {

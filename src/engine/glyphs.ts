@@ -1,4 +1,4 @@
-import { ICONS, type IconName } from "../generated/icons.ts";
+import { ICONS } from "../generated/icons.ts";
 import { joinsUp } from "./lyrics.ts";
 
 // Every letter is stored as a "distance to the edge" picture, which stays sharp at any size and
@@ -10,21 +10,25 @@ export const REACH = 26;
 const PAD = REACH + 3;
 export const ATLAS = 4096;
 
-export type FontId = "block" | "slant" | "script" | "tower" | "poster" | "wide" | "foggy" | "tube" | "sign" | "vow" | "pixel" | "tall" | "comic";
+export type FontId = "block" | "slant" | "script" | "tower" | "poster" | "wide" | "foggy" | "tube" | "sign" | "vow" | "pixel" | "tall" | "comic" | "typed" | "gothic" | "filmi" | "retro";
 const SYSTEM = `"Segoe UI", "Helvetica Neue", "Noto Sans", "Nirmala UI", "Kohinoor Devanagari", "PingFang SC", "Microsoft YaHei", sans-serif`;
 const FONTS: Record<FontId, string> = {
   block: `400 ${EM}px "WP Block", "Arial Black", ${SYSTEM}`,
   slant: `italic 900 ${EM}px "WP Slant", ${SYSTEM}`,
   script: `400 ${EM}px "WP Script", "Snell Roundhand", "Segoe Script", ${SYSTEM}`,
   tower: `400 ${EM}px "WP Tower", Didot, Georgia, ${SYSTEM}`,
-  poster: `italic 400 ${EM}px "WP Poster", Georgia, ${SYSTEM}`,
+  poster: `italic 400 ${EM}px "WP Poster", "WP Rozha", Georgia, ${SYSTEM}`,
   wide: `900 ${EM}px "WP Wide", "Arial Black", ${SYSTEM}`,
   foggy: `400 ${EM}px "WP Foggy", "Segoe Print", "Bradley Hand", ${SYSTEM}`,
   tube: `400 ${EM}px "WP Tube", ${SYSTEM}`,
   sign: `400 ${EM}px "WP Sign", "Snell Roundhand", ${SYSTEM}`,
   vow: `400 ${EM}px "WP Vow", "WP Yatra", "Snell Roundhand", ${SYSTEM}`,
   pixel: `600 ${EM}px "WP Pixel", monospace, ${SYSTEM}`,
-  tall: `400 ${EM}px "WP Tall", Impact, "Arial Narrow", ${SYSTEM}`,
+  tall: `400 ${EM}px "WP Tall", "WP Rozha", Impact, "Arial Narrow", ${SYSTEM}`,
+  typed: `400 ${EM}px "WP Typed", "Courier New", ${SYSTEM}`,
+  gothic: `400 ${EM}px "WP Gothic", "WP Rozha", ${SYSTEM}`,
+  filmi: `400 ${EM}px "WP Filmi", "WP Rozha", ${SYSTEM}`,
+  retro: `400 ${EM}px "WP Retro", "WP Rozha", ${SYSTEM}`,
   comic: `400 ${EM}px "WP Comic", Impact, "Comic Sans MS", ${SYSTEM}`,
 };
 /** Light by design, so other scripts keep their normal weight in them. */
@@ -112,7 +116,7 @@ export class GlyphAtlas {
     return run;
   }
 
-  icon(name: IconName): Glyph {
+  icon(name: keyof typeof ICONS): Glyph {
     const key = `icon|${name}`;
     let g = this.glyphs.get(key);
     if (!g) {

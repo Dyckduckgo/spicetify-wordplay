@@ -1,15 +1,10 @@
-import type { IconName } from "../generated/icons.ts";
 import { type RGBA, lch } from "../engine/color.ts";
 import { TAU, Xf, clamp, inCubic, lerp, outBack, outCubic, outExpo, prog, rand, range, smooth } from "../engine/math.ts";
 import type { Shot } from "../engine/types.ts";
 import { acted, type Frame, type Placed, type Row, type Style, letterAt, live, row, rows, show, warmWords, wide } from "./common.ts";
+import { figure, figureOf } from "./figure.ts";
 
 /** Things people expect in a certain colour. Everything else follows the cover. */
-const ICON_HUE: Partial<Record<IconName, number>> = {
-  star: 88, "shooting-star": 88, sun: 80, moon: 95, crown: 85, "coin-vertical": 85, lightning: 95, trophy: 85, heart: 18, "heart-break": 18, cherries: 20,
-  fire: 45, money: 150, leaf: 140, tree: 145, "cloud-rain": 240, drop: 240, snowflake: 220, waves: 230, "flower-tulip": 5, diamond: 210, smiley: 90,
-};
-
 interface Ink {
   ink: RGBA;
   pop: RGBA;
@@ -31,11 +26,11 @@ export const doodle: Style = {
       ? { ink: lch(0.95, 0.03, pal.h1), pop: lch(0.83, 0.15, pal.h2), soft: lch(0.7, 0.12, pal.h1) }
       : { ink: lch(0.27, 0.075, pal.h1), pop: lch(0.58, 0.2, pal.h2), soft: lch(0.7, 0.1, pal.h1) };
     r.camera(Xf.id.t(0, 0, 0.03 * f.beat * f.motion));
-    for (const l of live(scene, t)) shot(f, l.shot, l.age, l.out, ink);
+    for (const l of live(scene, t)) shot(f, l.shot, l.out, ink);
   },
 };
 
-function shot(f: Frame, s: Shot, age: number, out: number, c: Ink) {
+function shot(f: Frame, s: Shot, out: number, c: Ink) {
   const { r, t } = f;
   const half = wide(r);
   const lines = rows(s.words, half < 1.1 ? 3 : 2);
@@ -56,10 +51,8 @@ function shot(f: Frame, s: Shot, age: number, out: number, c: Ink) {
   // Re-centre each row at the shared size.
   set.forEach((q) => q.items.forEach((p) => ((p.x *= cap / q.cap), (p.width *= cap / q.cap))));
 
-  const pictured = s.words.filter((w) => w.icon).sort((a, b) => b.weight - a.weight)[0];
   const star = spots.reduce((a, b) => (b.p.word.weight > a.p.word.weight ? b : a));
-  const wideText = Math.max(...set.map((q) => (q.width * cap) / q.cap));
-  if (pictured) ring(f, s, pictured.icon!, pictured.start, wideText, set.length * lead, age, out, c);
+  if (figureOf(s)) sketch(f, s, half, out, c, boil);
   else if (rand(s.seed, 1) < 0.62) echoes(f, star, out, c);
   else sparkle(f, s, half, out, c);
 
@@ -103,36 +96,16 @@ function shot(f: Frame, s: Shot, age: number, out: number, c: Ink) {
   }
 }
 
-/** Dots gather in a ring, then turn into the thing being sung about. */
-function ring(f: Frame, s: Shot, icon: IconName, when: number, w: number, h: number, age: number, out: number, c: Ink) {
-  const { r, t, pal } = f;
-  const half = wide(r);
-  const n = 14;
-  const rx = Math.min(half * 0.84, Math.max(w / 2 + 0.36, half * 0.62));
-  const ry = Math.min(0.78, h / 2 + 0.5);
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU + 0.12 * t + range(s.seed, i, -0.05, 0.05);
-    const born = outBack(prog(age, i * 0.018, 0.3));
-    const turn = prog(t, when - 0.04 + ((i * 5) % n) * 0.014, 0.34);
-    const push = 1 + 0.5 * inCubic(out);
-    const depth = Math.sin(a);
-    const at = Xf.id.t(Math.cos(a) * rx * push, depth * ry * push, 0);
-    const alpha = 1 - out;
-    const near = lerp(1.2, 0.72, (depth + 1) / 2) * Math.min(1, half / 1.05);
-    if (turn < 0.5) r.disc(at.s(born * (1 - turn * 1.6) * near), 0.028, [c.ink[0], c.ink[1], c.ink[2], alpha]);
-    if (turn > 0) {
-      const pop = outBack(turn, 2.4) * near * (1 + 0.1 * f.beat * f.motion);
-      const spin = (1 - outExpo(turn)) * -2.4 + Math.sin(t * 2 + i) * 0.12;
-      const sun = ICON_HUE[icon] ?? pal.h2;
-      r.icon(icon, at.s(pop).rz(spin).ry(Math.sin(t * 1.4 + i * 0.7) * 0.45), 0.25, {
-        color: lch(0.7, 0.18, sun),
-        top: lch(0.9, 0.14, sun + 14),
-        alpha,
-        by: out * 0.3,
-        depth: { amount: 0.16, near: lch(0.5, 0.15, sun), far: lch(0.42, 0.13, sun), dx: 0.1, dy: -0.35, steps: 7 },
-      });
-    }
-  }
+/** Someone sketched beside the words, in chalk or ink, with a loop drawn round them. */
+function sketch(f: Frame, s: Shot, half: number, out: number, c: Ink, boil: number) {
+  const { r, t } = f;
+  const pic = figureOf(s)!;
+  const side = rand(s.seed, 7) < 0.5 ? -1 : 1;
+  const tall = half > 1.15 ? 0.95 : 0.6;
+  const at = Xf.id.t(side * half * 0.68, -0.94 + tall / 2 + (half > 1.15 ? 0.12 : 0));
+  const draw = smooth(prog(t, pic.start + 0.15, 0.7));
+  r.stroke(loop(boil, tall * 0.62, tall * 0.6), at, 0.016, [c.pop[0], c.pop[1], c.pop[2], 0.8 * (1 - out)], 0, draw);
+  figure(f, s, at, tall * 1.1, tall, [c.ink, c.ink, c.pop, c.ink], { fps: 8, alpha: 1 - out });
 }
 
 /** The key word repeats above and below in flowing script. */

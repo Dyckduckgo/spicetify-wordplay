@@ -77,10 +77,6 @@ function shot(f: Frame, s: Shot, out: number, a: number, b: number) {
       r.text(text, "wide", at, q.cap, { color: lch(0.62, 0.24, hue), top: lch(0.78, 0.18, hue + 40), alpha: (heavy ? hot + 0.25 : hot * 0.6) * (1 - gone), track: 0.05, each: each(0) });
       r.text(text, "wide", at, q.cap, { color: lch(0.75, 0.22, hue), alpha: 0.5 * (1 - gone), ring: 0.22, soft: 0.42, track: 0.05, each: each(0) });
       r.text(text, "wide", at, q.cap, { color: lch(0.97, 0.05, hue), alpha: (w.echo ? 0.6 : 1) * (1 - gone), ring: 0.085, soft: 0.01, track: 0.05, by: gone * 0.6, each: each(0) });
-      if (w.icon && age > 0) {
-        const x = half * 0.86 * (rand(s.seed, 11) < 0.5 ? -1 : 1) * (it === q.items[0] ? 1 : -1);
-        r.icon(w.icon, Xf.id.t(x, 0.78).rz(Math.sin(t * 2) * 0.12).s(outBack(prog(age, 0, 0.35), 2.4)), 0.26, { color: lch(0.95, 0.08, b), ring: 0.09, alpha: 1 - gone });
-      }
     }
     y -= q.cap / 2 + lead;
   });

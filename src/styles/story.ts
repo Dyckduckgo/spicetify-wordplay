@@ -1,37 +1,25 @@
-import { type RGBA, fade, lch, mix, toward } from "../engine/color.ts";
+import { type RGBA, fade, mix } from "../engine/color.ts";
 import { Xf, clamp, inCubic, inOut, lerp, outCubic, outExpo, prog, rand, range, smooth, wobble } from "../engine/math.ts";
+import { WORLDS } from "../engine/identity.ts";
 import { BRIGHT, lightOf } from "../engine/places.ts";
 import type { PropId } from "../engine/props.ts";
 import { type Actor, type Place, type Tableau, type Thing, fits, inAir } from "../engine/reader.ts";
 import type { PropLook } from "../engine/renderer.ts";
 import type { Scene, Shot } from "../engine/types.ts";
-import { type Frame, type Style, acted, live, row, rows, show, warmWords, wide } from "./common.ts";
+import { type Frame, type Style, live, wide } from "./common.ts";
+import { POSES } from "./figure.ts";
+import { type Ground, type Spot, letter, warmType } from "./type.ts";
 
-/** Poses of the painted person, by number in the shader. */
-const POSES: Partial<Record<Thing, number>> = {
-  "person-alone": 0, "person-walking": 1, "person-running": 2, couple: 3, "couple-parting": 4, dancer: 5, "person-falling": 6, singer: 7, king: 8, "arms-wide": 9, "person-sitting": 10, "under-umbrella": 11, ghost: 12, "person-waving": 13, "person-praying": 14, "person-floating": 15,
-};
 const FALLING: Partial<Record<Thing, number>> = { "falling-money": 0, "falling-petals": 1, "falling-leaves": 2, "falling-feathers": 3, "falling-gold": 4 };
-const PAINTED: Partial<Record<Thing, PropId>> = { "shooting-stars": "meteors", lightning: "bolt", "broken-glass": "crack", "disco-ball": "disco" };
+const PAINTED: Partial<Record<Thing, PropId>> = { "shooting-stars": "meteors", lightning: "bolt", "broken-glass": "crack", "disco-ball": "disco", motorbike: "bike", "far-apart": "people" };
 const propOf = (x: Thing): PropId => (POSES[x] !== undefined ? "people" : FALLING[x] !== undefined ? "fall" : (PAINTED[x] ?? (x as PropId)));
 
 /** What there is to stand on: 0 grass, 1 cliff, 2 rooftop, 3 snow, 4 cloud, 5 sand, 6 stage. Rooms and roads have a floor already. */
-const SOIL: Partial<Record<Place, number>> = { night: 0, field: 0, forest: 0, storm: 0, fire: 0, sea: 1, sky: 1, space: 1, city: 2, snow: 3, heaven: 4, desert: 5, stage: 6 };
+const SOIL: Partial<Record<Place, number>> = { night: 0, field: 0, forest: 0, storm: 0, fire: 0, sea: 1, sky: 1, space: 1, city: 2, snow: 3, heaven: 4, desert: 5, stage: 6, palace: 7, river: 1, mountains: 1, cathedral: 7, club: 6 };
 /** Where the main light sits, so everything can be lit from there. */
-const LIGHT: Record<Place, number> = { night: 0.5, sea: 0.1, road: 0.1, city: 0.55, field: 0.5, sky: 0.3, space: 0.7, fire: -0.9, storm: 1.1, snow: 0.5, room: 0.35, stage: 1.1, heaven: 1.15, underwater: 1.2, desert: 0.2, forest: 0.35 };
+const LIGHT: Record<Place, number> = { night: 0.5, sea: 0.1, road: 0.1, city: 0.55, field: 0.5, sky: 0.3, space: 0.7, fire: -0.9, storm: 1.1, snow: 0.5, room: 0.35, stage: 1.1, heaven: 1.15, underwater: 1.2, desert: 0.2, forest: 0.35, palace: 0.45, river: 0.5, mountains: 0.52, street: 0.3, beach: 0.2, cathedral: 0.6, club: 0.5, train: 0.4 };
 /** Skies dark enough that far-off shapes read as light on dark. */
-const DARK: ReadonlySet<Place> = new Set<Place>(["night", "city", "forest", "space", "storm", "room", "stage", "fire", "underwater", "road"]);
-
-/** Things that also work as a single picture in a panel: shape, version, and the box around it as x, y, width, height. */
-const STILLS: Partial<Record<Thing, readonly [PropId, number, readonly [number, number, number, number]]>> = {
-  car: ["car", 0, [-0.62, -0.1, 1.24, 0.8]], house: ["house", 0, [-0.5, 0, 1.1, 1.1]], tree: ["tree", 0, [-0.62, -0.05, 1.24, 1.35]], boat: ["boat", 0, [-0.55, -0.12, 1.1, 1.1]], rocket: ["rocket", 0, [-0.45, -0.7, 0.9, 1.3]], campfire: ["campfire", 0, [-0.5, -0.1, 1, 1.05]], clock: ["clock", 0, [-0.6, -0.6, 1.2, 1.2]], phone: ["phone", 0, [-0.4, -0.5, 0.8, 1]], eye: ["eye", 0, [-0.85, -0.42, 1.7, 0.95]],
-};
-export function still(thing: Thing): readonly [PropId, number, readonly [number, number, number, number]] | null {
-  const pose = POSES[thing];
-  if (pose === undefined) return STILLS[thing] ?? null;
-  if (thing === "ghost" || thing === "couple-parting") return null;
-  return ["people", pose, thing === "person-sitting" ? [-0.35, -0.03, 0.75, 0.62] : thing === "person-falling" || thing === "person-floating" ? [-0.6, -0.05, 1.2, 1.15] : [-0.5, -0.05, 1, thing === "under-umbrella" ? 1.45 : 1.15]];
-}
+const DARK: ReadonlySet<Place> = new Set<Place>(["night", "city", "forest", "space", "storm", "room", "stage", "fire", "underwater", "road", "palace", "river", "street", "cathedral", "club", "train"]);
 
 interface Cam {
   x: number;
@@ -86,29 +74,29 @@ interface Plan {
   place: Place;
 }
 function planOf(f: Frame): Plan {
-  const place = f.scene.shots.find((s) => s.tableau)?.tableau?.place ?? "night";
+  const place = f.scene.shots.find((s) => s.tableau)?.tableau?.place ?? (WORLDS[f.edit.identity.world].homes[f.scene.seed % 2] as Place);
   const roomy = f.r.aspect >= 1.15;
-  return { place, side: sideOf(f.scene), beside: roomy && (place === "room" || rand(f.scene.seed, 9) < 0.6) };
+  return { place, side: sideOf(f.scene), beside: roomy && !f.scene.shots.some((s) => s.tableau?.cast.some((a) => a.thing === "far-apart")) && (place === "room" || place === "train" || rand(f.scene.seed, 9) < 0.55) };
 }
 
 /** Every line is staged: a place, someone or something in it, and what happens to them. */
 export const story: Style = {
   id: "story",
   name: "Story",
-  *warm(r, s) {
+  *warm(r, s, edit) {
     if (s.tableau) {
       r.prepare(`at-${s.tableau.place}`);
       for (const a of s.tableau.cast) r.prepareProp(propOf(a.thing));
       r.prepareProp("ground");
       if (s.tableau.cast.some((a) => a.thing === "campfire")) r.prepareProp("people");
     }
-    yield* warmWords(r, s, ["tall"], true);
+    yield* warmType(r, s, edit.voices);
   },
   draw(f) {
     const { r, t, pal, scene } = f;
     const p = planOf(f);
     const cam = camera(f);
-    const c = lightOf(p.place, pal);
+    const c = lightOf(p.place, pal, f.insist);
     const half = r.aspect;
     const sun = p.beside ? p.side * half * 0.47 : p.side * half * range(scene.seed, 6, 0.12, 0.42);
     r.background(`at-${p.place}`, c, { t, beat: f.steady ? 0 : f.beat, loud: f.loud, seed: scene.seed, cam: [cam.x, cam.y, cam.z], steady: f.steady, side: p.side, sun });
@@ -116,10 +104,18 @@ export const story: Style = {
     const paint = (air: boolean) => {
       for (const a of acts) if (inAir(a.actor.thing) === air) act(f, p, a, cam, c, sun);
     };
+    const ground: Ground = { ink: [c[3][0] * 0.4, c[3][1] * 0.4, c[3][2] * 0.4, 1], bright: BRIGHT.has(p.place) };
+    const say = (behind: boolean) => {
+      r.camera(Xf.id.rz(cam.roll * 0.3).t(-cam.x * 0.2, -cam.y * 0.2, cam.z * 0.25));
+      for (const l of live(scene, t, 0.24)) {
+        const spot = place(f, p, l.shot);
+        if (!!spot.behind === behind) letter(f, l.shot, l.out, spot, behind ? { ...ground, bare: true } : ground);
+      }
+    };
     paint(true);
+    say(true);
     paint(false);
-    r.camera(Xf.id.rz(cam.roll * 0.3).t(-cam.x * 0.2, -cam.y * 0.2, cam.z * 0.25));
-    for (const l of live(scene, t, 0.24)) words(f, p, l.shot, l.out, c);
+    say(false);
   },
 };
 
@@ -199,19 +195,29 @@ function act(f: Frame, p: Plan, { actor, tab, until }: Span, cam: Cam, c: RGBA[]
     const drop = outCubic(prog(age, 0, 1.8));
     return put("people", cx + 0.05 * Math.sin(t * 0.8), lerp(1.2, beside ? -0.5 : -0.02, drop) - age * 0.035, tall * 0.98, [-1.25, -0.4, 2.5, 1.9], 0.7, { mode: 6 }, -side);
   }
+  if (thing === "far-apart") {
+    // Two people on two shores, looking across.
+    const gap = half * (narrow ? 0.62 : 0.68);
+    for (const s of [-1, 1] as const) {
+      put("ground", s * gap, foot + lift, 1, [-half - 1, -1.4, half * 2 + 2, 2.4], 0.95, { mode: 1, alpha: 1 - leave, gone: 0, age: 9 }, s);
+      put("people", s * (gap + 0.06), foot + lift, 0.74, PERSON, 0.95, { mode: s < 0 ? 0 : 16 }, s < 0 ? 1 : -1);
+    }
+    return;
+  }
   const pose = POSES[thing];
   if (pose !== undefined) {
     ground();
-    const steps = thing === "person-walking" ? 0.045 : thing === "person-running" ? 0.1 : 0;
+    const steps = thing === "person-walking" || thing === "one-umbrella" ? 0.045 : thing === "person-running" ? 0.1 : 0;
     const dir = side;
-    const x = cx + dir * steps * (Math.min(age, 9) - 3) + (steps ? -dir * (1 - outCubic(prog(age, 0, 1.6))) * 0.35 : 0);
+    const pair = thing === "couple-parting" ? 0.72 : 1;
+    const x = cx * pair + dir * steps * (Math.min(age, 9) - 3) + (steps ? -dir * (1 - outCubic(prog(age, 0, 1.6))) * 0.35 : 0);
     // A breath of light behind them, or dark clothes would vanish into a dark sky.
     if (DARK.has(place) && thing !== "ghost") {
       r.camera(depth(cam, 0.9));
-      const town = place === "city";
-      r.glow(Xf.id.t(x, foot + lift + tall * 0.5).s(town ? 2.1 : 1, 1), tall * (town ? 1 : 0.8), fade(mix(c[1]!, c[2]!, town ? 0.25 : 0.35), (town ? 0.85 : 0.3) * into * (1 - leave)));
+      const town = place === "city" || place === "stage" || place === "club" || place === "street";
+      r.glow(Xf.id.t(x, foot + lift + tall * 0.5).s(town ? 2.1 : 1, 1), tall * (town ? 1 : 0.8), fade(mix(c[1]!, c[2]!, town ? 0.25 : 0.35), (town ? 0.85 : 0.42) * into * (1 - leave)));
     }
-    put("people", x, foot + lift, tall * (thing === "person-sitting" ? 1.12 : 1), PERSON, 0.95, { mode: pose }, thing === "person-alone" ? -dir : dir);
+    put("people", x, foot + lift + (thing === "swing" ? 0.04 : 0), tall * (thing === "person-sitting" || thing === "headphones" ? 1.14 : pair < 1 && beside ? 0.86 : 1), thing === "swing" ? [-1.4, -0.16, 2.8, 2.9] : PERSON, 0.95, { mode: pose }, thing === "person-alone" || thing === "scarf" ? -dir : dir);
     return;
   }
   switch (thing) {
@@ -224,6 +230,13 @@ function act(f: Frame, p: Plan, { actor, tab, until }: Span, cam: Cam, c: RGBA[]
       const x = side * half * (-1.5 + age * 0.42);
       return put("car", x, -0.86, 0.62, [-1.6, -0.2, 4.2, 1.1], 0.7, { mode: 1 }, side);
     }
+    case "motorbike": {
+      const x = lerp(-side * half * 1.7, cx, outCubic(prog(age, 0, 1.5))) + side * age * 0.03;
+      return put("bike", x, place === "road" ? -0.86 : -0.82, beside ? 1.05 : 0.86, [-1.1, -0.2, 3.2, 1.4], 0.85, {}, side);
+    }
+    case "candles":
+      ground();
+      return put("candles", cx, foot + lift, beside ? 1.05 : 1.2, [-1.6, -0.5, 3.2, 1.4], 0.95);
     case "train":
       return put("train", 0, -0.36, 1, [-half * 1.3 - 0.4, -0.2, half * 2.6 + 0.8, 0.6], 0.3, {}, side);
     case "plane": {
@@ -262,53 +275,16 @@ function act(f: Frame, p: Plan, { actor, tab, until }: Span, cam: Cam, c: RGBA[]
   }
 }
 
-/** Tall poster letters, one word at a time, each rising out of its own line. */
-function words(f: Frame, p: Plan, s: Shot, out: number, c: readonly RGBA[]) {
-  const { r, t } = f;
-  const half = wide(r);
-  const bright = BRIGHT.has(p.place);
+/** Where a phrase goes: beside the picture, above it, below it, or huge and behind it. */
+function place(f: Frame, p: Plan, s: Shot): Spot & { behind?: boolean } {
+  const half = wide(f.r);
+  if (p.beside) return { x: -p.side * half * 0.47, y: 0, w: half * 0.86, h: 1.5, rows: 4, cap: 0.46 };
   // Whatever stands on the ground gets the lower half, so words go above it, and the other way round.
   const main = s.tableau?.cast[0]?.thing;
-  const high = !p.beside && !!main && (POSES[main] !== undefined ? main !== "person-floating" && main !== "person-falling" : ["car", "house", "door", "tree", "campfire", "boat", "flowers", "train"].includes(main));
-  const low = !p.beside && !high;
-  const maxW = p.beside ? half * 0.86 : half * 1.7;
-  const lines = rows(s.words, p.beside ? 4 : half < 1 ? 4 : 2);
-  const set = lines.map((ws) => row(r, ws, "tall", maxW, p.beside ? 0.44 : 0.4, { upper: true, gap: 0.3, track: 0.03 }));
-  const cap = Math.min(...set.map((q) => q.cap)) * 1.02;
-  // A short row may be larger than its neighbours, as on a poster.
-  const caps = set.map((q) => Math.min(q.cap, cap * 1.45));
-  const gap = 0.24;
-  const total = caps.reduce((a, b) => a + b * (1 + gap), 0) - (caps[caps.length - 1] ?? 0) * gap;
-  const fit = Math.min(1, (p.beside ? 1.5 : half < 1 ? 0.9 : 0.72) / total);
-  const block = total * fit;
-  let y = low ? -0.86 + block : high ? 0.86 : block / 2;
-  const cx = p.beside ? -p.side * half * 0.47 : 0;
-  const leave = inCubic(out);
-  // A phrase that names a colour is lettered in it.
-  const hue = s.words.find((w) => w.hue !== undefined && w.start <= t)?.hue ?? toward(f.pal.h2, 75, 0.35);
-  const tint = lch(0.87, 0.16, hue);
-  const ink: RGBA = [c[3]![0] * 0.4, c[3]![1] * 0.4, c[3]![2] * 0.4, 1];
-  r.glow(Xf.id.t(cx, y - block / 2, -0.02).s(maxW * 0.72, block * 0.95 + 0.15), 1, fade(ink, (bright ? 0.5 : 0.36) * (1 - leave) * prog(t, s.start, 0.3)));
-  set.forEach((q, i) => {
-    const h = caps[i]! * fit;
-    const k = h / q.cap;
-    const mid = y - h / 2;
-    y -= h * (1 + gap);
-    for (const it of q.items) {
-      const w = it.word;
-      if (t < w.start - 0.08) continue;
-      const age = t - w.start + 0.06;
-      const e = outExpo(prog(age, 0, 0.42));
-      const key = w.weight > 0.6;
-      r.text(show(w, true), "tall", Xf.id.t(cx + it.x * k, mid + (1 - e) * -h * 0.55 + leave * h * 0.5).rx((1 - e) * -0.7).s(1 + 0.035 * w.weight * f.beat * Math.min(1.4, f.motion)), h, {
-        color: key ? tint : [1, 1, 1, 1],
-        top: key ? mix(tint, [1, 1, 1, 1], 0.2) : [1, 1, 1, 1],
-        alpha: (1 - leave) * prog(age, 0, 0.12) * (w.echo ? 0.7 : 1),
-        track: 0.03,
-        by: (1 - e) * 0.5 + leave * 0.4,
-        shadow: { color: fade(ink, bright ? 0.85 : 0.7), dx: 0.015, dy: -0.05, soft: 0.5, grow: bright ? 0.34 : 0.22 },
-        each: acted(f, w),
-      });
-    }
-  });
+  const stands = !!main && (POSES[main] !== undefined ? main !== "person-floating" && main !== "person-falling" : STANDING.has(main));
+  if (stands && POSES[main] !== undefined && isBehind(f, s)) return { x: 0, y: 0.9, from: "top", w: half * 1.84, h: 1.15, rows: half < 1 ? 3 : 2, cap: 0.8, behind: true };
+  return { x: 0, y: stands ? 0.87 : -0.87, from: stands ? "top" : "bottom", w: half * 1.72, h: half < 1 ? 0.9 : 0.74, rows: half < 1 ? 4 : 2, cap: 0.42 };
 }
+const STANDING = new Set<Thing>(["car", "motorbike", "house", "door", "tree", "campfire", "boat", "flowers", "train", "candles", "disco-ball"]);
+/** Short phrases may fill the sky, with the figure standing in front of them. */
+const isBehind = (f: Frame, s: Shot) => s.words.reduce((a, w) => a + w.text.length + 1, 0) <= 15 && rand(s.seed, 17) < (f.scene.kind === "chorus" ? 0.75 : 0.4);

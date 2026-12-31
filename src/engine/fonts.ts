@@ -1,3 +1,8 @@
+import typed from "@fontsource/special-elite/files/special-elite-latin-400-normal.woff2";
+import gothic from "@fontsource/pirata-one/files/pirata-one-latin-400-normal.woff2";
+import filmi from "@fontsource/shrikhand/files/shrikhand-latin-400-normal.woff2";
+import retro from "@fontsource/righteous/files/righteous-latin-400-normal.woff2";
+import rozha from "@fontsource/rozha-one/files/rozha-one-devanagari-400-normal.woff2";
 import tall from "@fontsource/anton/files/anton-latin-400-normal.woff2";
 import comic from "@fontsource/bangers/files/bangers-latin-400-normal.woff2";
 import tower from "@fontsource/abril-fatface/files/abril-fatface-latin-400-normal.woff2";
@@ -32,6 +37,12 @@ export function loadFonts(): Promise<void> {
         ["WP Yatra", yatra, {}],
         ["WP Pixel", pixel, { weight: "600" }],
         ["WP Tall", tall, {}],
+        ["WP Typed", typed, {}],
+        ["WP Gothic", gothic, {}],
+        ["WP Filmi", filmi, {}],
+        ["WP Retro", retro, {}],
+        // One heavy cut, so the browser must not thicken it again.
+        ["WP Rozha", rozha, { weight: "100 900" }],
         ["WP Comic", comic, {}],
       ] as const
     ).map(async ([name, bytes, desc]) => {

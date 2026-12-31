@@ -4,6 +4,7 @@ import { Xf, clamp, inCubic, outCubic, pick, prog, rand, range } from "../engine
 import type { Pose, Renderer } from "../engine/renderer.ts";
 import type { Shot, Word } from "../engine/types.ts";
 import { type Frame, type Style, actPose, letterAt, live, rows, show, splits, wide } from "./common.ts";
+import { figure, figureOf, flat } from "./figure.ts";
 
 const FACES: readonly FontId[] = ["block", "tower", "poster", "wide", "block", "slant"];
 interface Scrap {
@@ -30,7 +31,6 @@ export const torn: Style = {
   *warm(r, s) {
     for (const w of s.words) {
       for (const p of scraps(w, wordSeed(s, w))) yield r.measure(p.ch, p.font);
-      if (w.icon) yield r.glyphs.icon(w.icon);
     }
   },
   draw(f) {
@@ -82,13 +82,14 @@ function shot(f: Frame, s: Shot, out: number, hot: RGBA, loud: boolean) {
     });
     y -= cap * 0.81;
   });
-  const pic = s.words.find((w) => w.icon);
+  // A photocopy of whoever the line is about, on its own scrap.
+  const pic = figureOf(s);
   if (pic && t > pic.start) {
     const p = prog(t, pic.start, 0.16);
     const side = rand(s.seed, 5) < 0.5 ? -1 : 1;
-    const at = Xf.id.t(side * half * 0.78, -0.7 - inCubic(out) * 2).rz(side * -0.2 + range(tick, 4, -0.04, 0.04)).s(1 + (1 - outCubic(p)) * 1.2);
-    scrapShape(r, at, 0.42, 0.42, s.seed, [0.97, 0.96, 0.93, 1]);
-    r.icon(pic.icon!, at, 0.3, { color: [0.07, 0.07, 0.08, 1] });
+    const at = Xf.id.t(side * half * 0.76, -0.42 - inCubic(out) * 2).rz(side * -0.12 + range(tick, 4, -0.03, 0.03)).s(1 + (1 - outCubic(p)) * 1.2);
+    scrapShape(r, at, 0.6, 0.92, s.seed, [0.97, 0.96, 0.93, 1]);
+    figure(f, s, at, 0.5, 0.8, flat([0.07, 0.07, 0.08, 1]), { fps: 8 });
   }
 }
 

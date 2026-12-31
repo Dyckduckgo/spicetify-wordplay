@@ -162,6 +162,82 @@ vec4 prop(vec2 p) {
   } else if (m < 14.5) {
     d = body(p, vec2(-.02, .27), .07, .3, vec4(.55, 2.35, .7, 2.4), vec4(.12, -1.5, .2, -1.45));
     d = smin(d, coat(p, vec2(-.02, .3), .2), .03);
+  } else if (m > 15.5) {
+    if (m < 16.5) {
+      // A long scarf in the wind.
+      d = body(p, vec2(0., .5), -.02, -.12, vec4(-.3, -.1, .75, 1.7), vec4(-.05, -.04, .07, .04));
+      d = min(d, min(hair(p, head_, w), skirt(p, vec2(0., .47), w)));
+      vec2 q = p - vec2(-.02, .8);
+      float u = clamp(-q.x / .62, 0., 1.), y = q.y - .16 * u + .055 * sin(u * 9. - t * 3.6) * u + .1 * u * u;
+      float cloth = max(abs(y) - .045 - .05 * u, max(q.x - .05, -q.x - .62 - .03 * sin(q.y * 40. + t * 5.)));
+      extra = ink(cloth, .03, mix(mix(c1, c2, .3), base, .3)) * (.92 - .25 * u);
+    } else if (m < 17.5) {
+      float at_ = t * 2.05, k = floor(at_), s = smoothstep(0., .6, fract(at_)), side = mod(k, 2.) < 1. ? 1. : -1.;
+      float a = mix(-side, side, s), up = abs(sin(at_ * 3.14159));
+      d = body(p - vec2(0., .05 * up), vec2(.02 * a, .47), .07 * a, -.05, vec4(-2.45 + .3 * a, -2.95 - .25 * a, 2.45 + .3 * a, 2.95 - .25 * a), vec4(-.2 - .3 * max(0., -a), -.1 + .55 * max(0., -a), .2 + .3 * max(0., a), .1 - .55 * max(0., a)));
+      d = smin(d, seg(p - vec2(0., .05 * up), vec2(.02 * a, .62), vec2(0., .33), .07, .125), .03);
+      vec2 h = p - vec2(0., .05 * up) - head_ - vec2(0., .035);
+      d = min(d, max(length(h * vec2(.95, 1.25)) - .064, -h.y - .015));
+      d = min(d, seg(h, vec2(.02, .05), vec2(.055, .1), .018, .004));
+    } else if (m < 18.5) {
+      float beat_ = sin(t * 9.) * .16;
+      d = body(p, vec2(-.02, .49), .1 + .03 * sin(t * 2.2), .22 + .12 * abs(sin(t * 4.5)), vec4(.35, 1.55 + beat_, 1.05, 1.9), vec4(-.3, -.12, .28, .03));
+      vec2 q = rot(-.52) * (p - vec2(.07, .56));
+      float g = min(length((q - vec2(-.06, 0.)) * vec2(.9, 1.)) - .088, length((q - vec2(.045, 0.)) * vec2(1., 1.05)) - .066);
+      g = min(g, min(seg(q, vec2(.08, 0.), vec2(.42, .0), .013, .011), rbox(q - vec2(.45, 0.), vec2(.035, .022), .008)));
+      extra = ink(g, .018, mix(base, c1, .22));
+      d = min(d, seg(p, vec2(-.05, .5), vec2(.03, .8), .007, .007));
+    } else if (m < 19.5) {
+      float n = .06 * beat;
+      d = body(p - vec2(0., .12 - n * .4), vec2(0., .5), .02, .18 + n * 2., vec4(-.5, .35, mix(.55, 2.7, smoothstep(.3, .8, sin(t * .7))), mix(-.25, 2.95, smoothstep(.3, .8, sin(t * .7)))), vec4(-.08, 0., .08, 0.));
+      vec2 h = p - vec2(0., .12 - n * .4) - head_;
+      d = min(d, max(abs(length(h) - .066) - .011, -h.y - .01)); d = min(d, min(length(h - vec2(-.066, -.005)), length(h - vec2(.066, -.005))) - .025);
+      float desk = rbox(p - vec2(0., .28), vec2(.52, .29), .012);
+      extra = ink(desk, .02, mix(base * 1.2, c1, .14));
+      for (float k = -1.; k < 2.; k += 2.) { vec2 q = (p - vec2(k * .3, .59)) * vec2(1., 3.2); extra = over(extra, ink(length(q) - .13, .02, base * .7)); extra += light(mix(c2, vec3(1.), .4), smoothstep(.012, .0, abs(length(q) - .1)) * step(.0, sin(atan(q.y, q.x) + t * 4. * k)) * .8); }
+      vec2 eq = vec2(p.x * 15., p.y * 13.); float col = floor(eq.x), lev = .5 + 3.2 * noise(vec2(col * .7, t * 5.)) * (.4 + .6 * loud);
+      extra += light(mix(c1, c2, clamp((p.y - .05) * 3., 0., 1.)), step(abs(p.x), .44) * step(.22, fract(eq.x)) * step(.3, fract(eq.y)) * step(.05, p.y) * step(p.y - .05, lev * .08) * .95);
+    } else if (m < 20.5) {
+      float g = sin(t * 4.1) * .28, k = sin(t * 2.05) * .2;
+      d = body(p - vec2(0., .012 * abs(sin(t * 4.1))), vec2(.02 * sin(t * 2.05), .48), .08 + .05 * sin(t * 2.05), .12, vec4(-.75 + g, -1.5 - g * 1.4, .75, 2.5 + .08 * sin(t * 4.)), vec4(-.24, -.05 - .08 * k, .26, .1 + .08 * k));
+      d = smin(d, seg(p, vec2(0., .74), vec2(0., .44), .088, .098), .03);
+      d = min(d, smin(length((p - head_ - vec2(-.012, .004)) * vec2(1., .92)) - .066, seg(p, head_ + vec2(-.04, -.03), vec2(-.045, .76), .05, .06), .04));
+      vec2 q = p - handR;
+      d = min(d, min(seg(q, vec2(0.), vec2(-.03, .06), .011, .012), length(q - vec2(-.035, .072)) - .02));
+      extra = light(vec3(1., .85, .45), smoothstep(.008, .002, abs(length((p - vec2(.0, .655)) * vec2(1.3, 1.)) - .055) - .002) * step(p.y, .67) * .9);
+    } else if (m < 21.5) {
+      vec2 q = rot(sin(t * .7) * .03) * p;
+      vec2 a = q - vec2(-.058, 0.), b = (q - vec2(.06, 0.)) * vec2(-1., 1.) / .93;
+      d = body(a, vec2(0., .5), .07, .3, vec4(.85, 1.55, .6, 1.5), vec4(-.05, -.03, .06, .03));
+      float e = body(b, vec2(0., .5), .1, .16, vec4(1.2, 2.35, 1.5, 2.5), vec4(-.04, -.03, .1, -.25));
+      e = min(e, min(hair(b, head_, w * .7), skirt(b, vec2(0., .5), w)));
+      d = smin(d, e * .93, .025);
+    } else if (m < 22.5) {
+      float ph = t * 4.;
+      vec2 a = p - vec2(-.095, .008 * abs(sin(ph))), b = (p - vec2(.085, .008 * abs(cos(ph)))) / .93;
+      d = body(a, vec2(0., .485), .03, .08, vec4(-.2 * sin(ph), -.1, .55, 2.8), legs(ph, .3, .45));
+      d = smin(d, coat(a, vec2(-.01, .485), w), .03);
+      vec2 grip = handR + vec2(-.095, 0.);
+      float e = body(b, vec2(0., .485), .0, -.1, vec4(-.6, .4, .2 * sin(ph), .3), legs(ph + .6, .28, .45));
+      d = min(d, min(e, min(hair(b, head_, w), skirt(b, vec2(0., .485), w))) * .93);
+      vec2 top = vec2(.02, 1.03), z = p - top;
+      float dome = max(length(z * vec2(1., 1.2)) - .43, -z.y - .02 + .035 * abs(sin(z.x * 14.6)));
+      d = min(d, min(seg(p, grip - vec2(0., .06), top + vec2(0., .37), .007, .006), dome));
+    } else if (m < 23.5) {
+      // On a swing: the ropes run up out of sight.
+      float a = .42 * sin(t * 1.5); vec2 pivot = vec2(0., 2.1), q = rot(-a) * (p - pivot) + pivot;
+      float kick = .5 + .5 * cos(t * 1.5);
+      d = body(q, vec2(-.03, .42), -.12 + .3 * (kick - .5), -.12, vec4(.75, 2.75, .85, 2.8), vec4(1.35, mix(-.35, 1.1, kick), 1.45, mix(-.2, 1.2, kick)));
+      d = min(d, min(hair(q, head_, 2.4 * cos(t * 1.5)), seg(q, vec2(-.06, .5), vec2(-.12 - .12 * cos(t * 1.5), .28), .05, .09)));
+      d = min(d, rbox(q - vec2(.02, .375), vec2(.16, .012), .005));
+      d = min(d, min(abs(q.x - .165) - .0065, abs(q.x + .125) - .0065) + step(q.y, .37) * 9.);
+    } else {
+      float nod = .1 + .08 * sin(t * 4.);
+      d = body(p, vec2(-.05, .1), -.16, .2 + nod, vec4(-.5, -.15, .6, 1.25), vec4(1.75, .35, 1.5, -.1));
+      vec2 h = p - head_;
+      extra = ink(min(max(abs(length(h * vec2(1.05, .95)) - .07) - .009, -h.y), min(length(h - vec2(.012, -.004)) - .032, 9.)), .012, mix(c1, c2, .4));
+      for (float k = 0.; k < 3.; k++) { float u = fract(t * .5 + k / 3.); extra += light(c2, smoothstep(.006, .0, abs(length(h) - .1 - u * .2)) * (1. - u) * .45 * step(.0, h.y + .06)); }
+    }
   } else {
     float f = .22 * sin(t * 1.1 + seed);
     vec2 q = rot(.5 + .14 * sin(t * .5)) * (p - vec2(0., .5)) + vec2(0., .5);
@@ -251,6 +327,12 @@ vec4 prop(vec2 p) {
     float y = (fbm(vec2(p.x * 1.7 + seed, .3)) - fbm(vec2(seed, .3))) * .5 * smoothstep(.1, .8, abs(p.x)) - .04 * p.x * p.x + (fbm(vec2(p.x * 7. + seed, p.y * 4. + t * .05)) - .45) * .07;
     d = p.y - y;
     return flat_(mix(mix(c1, c3, .45), mix(c2, vec3(1.), .3), smoothstep(-.42, .02, d + (fbm(p * 5. + seed) - .5) * .2)), smoothstep(.02, -.03, d));
+  } else if (m > 6.5) {
+    // Polished stone tiles.
+    float z = .3 / max(.03, -p.y + .05), x = p.x * z * 2.;
+    d = p.y;
+    vec3 f = mix(mix(c3, c1, .3), c3, smoothstep(0., -.6, p.y)) * (.82 + .3 * step(0., sin(x * 3.14) * sin(z * 9.)));
+    return ink(d, .012, f) + light(c2, exp(-abs(p.x) * 2.2) * exp(p.y * 2.4) * .13 * step(p.y, 0.));
   } else if (m > 5.5) {
     d = p.y;
     c *= .7;
@@ -312,6 +394,80 @@ vec4 prop(vec2 p) {
   c = over(c, flat_(vec3(1., .2, .15), on(rbox(r, vec2(.018, .03), .008))));
   c += light(vec3(1., .12, .08), exp(-length(r) * 12.) * .7);
   return c;
+}`,
+  bike: `
+vec2 head2;
+vec4 prop(vec2 p) {
+  vec4 c = flat_(vec3(0.), exp(-pow(length((p - vec2(0., .01)) * vec2(1.6, 11.)), 2.)) * .6);
+  vec3 dark = shade(), paint = mix(mix(c1, c2, .15), c3, .25);
+  float bump = .006 * sin(t * 21.);
+  float person = 1e3;
+  vec2 q = p - vec2(0., bump);
+  person = seg(q, vec2(-.13, .43), vec2(-.02, .72), .068, .07);
+  person = smin(person, seg(q, vec2(-.02, .72), vec2(.04, .82), .032, .03), .02);
+  person = smin(person, length((q - vec2(.05, .86)) * vec2(1., .95)) - .07, .02);
+  person = smin(person, seg(q, vec2(-.02, .7), vec2(.14, .56), .034, .026), .02); person = smin(person, seg(q, vec2(.14, .56), vec2(.3, .52), .026, .02), .02);
+  person = smin(person, seg(q, vec2(-.12, .42), vec2(.12, .38), .055, .042), .02); person = smin(person, seg(q, vec2(.12, .38), vec2(.03, .16), .04, .026), .02);
+  person = min(person, seg(q, vec2(.03, .15), vec2(.1, .15), .024, .018));
+  float tail = q.x + .1, flap = max(abs(q.y - .66 - .05 * tail - .035 * sin(q.x * 16. + t * 15.) * -tail * 2.) - .05, max(tail, -q.x - .42));
+  person = smin(person, flap, .03);
+  float body_ = seg(q, vec2(-.3, .4), vec2(-.02, .4), .035, .045);
+  body_ = smin(body_, seg(q, vec2(.02, .42), vec2(.2, .44), .07, .055), .04);
+  body_ = min(body_, rbox(q - vec2(.02, .24), vec2(.13, .1), .03));
+  body_ = min(body_, min(seg(q, vec2(.24, .5), vec2(.42, .15), .016, .014), seg(q, vec2(-.2, .3), vec2(-.42, .15), .018, .016)));
+  body_ = min(body_, seg(q, vec2(.22, .53), vec2(.3, .56), .012, .01));
+  body_ = min(body_, seg(q, vec2(-.02, .15), vec2(-.5, .19), .024, .034));
+  c = over(c, ink(body_, .018, mix(paint * .5, paint, smoothstep(.2, .5, q.y))));
+  for (float s = -1.; s < 2.; s += 2.) {
+    vec2 w = p - vec2(s * .42, .15); float r = length(w);
+    c = over(c, flat_(vec3(.035), on(abs(r - .13) - .024)));
+    c = over(c, flat_(mix(vec3(.2), c2, .3), on(abs(r - .1) - .007)));
+    c = over(c, flat_(mix(vec3(.2), c2, .3) * .7, on(abs(sin(atan(w.y, w.x) * 3. - t * 9.)) * r - .008) * step(r, .1) * .6));
+  }
+  c = over(c, ink(person, .02, dark));
+  vec2 h = q - vec2(.27, .47);
+  c = over(c, flat_(vec3(1., .95, .8), on(length(h) - .038)));
+  c += light(vec3(1., .9, .68), exp(-length(h) * 9.) * .9 + smoothstep(0., .03, h.x) * exp(-h.x * 1.4) * smoothstep(.04 + h.x * .26, 0., abs(h.y + h.x * .12)) * .4);
+  c += light(vec3(1., .12, .08), exp(-length(q - vec2(-.4, .4)) * 16.) * .8);
+  return c;
+}`,
+  kites: `
+vec4 prop(vec2 p) {
+  vec4 c = vec4(0.);
+  for (float i = 0.; i < 8.; i++) {
+    float r = h1(i), z = .5 + .7 * h1(i + 9.);
+    vec2 at_ = vec2((h1(i + 20.) - .5) * 1.9 * aspect + .14 * sin(t * (.5 + .3 * r) + i * 2.), .18 + .62 * h1(i + 31.) + .1 * sin(t * (.8 + r) + i));
+    float live = smoothstep(0., .8, age - r * .7), tilt = .5 * sin(t * (.9 + r) + i) + (h1(i + 5.) - .5) * .6;
+    at_ = mix(vec2(at_.x * .3, -1.3), at_, live);
+    vec2 q = rot(tilt) * (p - at_) / (z * .2);
+    vec2 from = at_ + rot(-tilt) * vec2(0., -.14 * z), to = vec2(at_.x * .25 + (r - .5) * .4, -1.4);
+    float u = clamp((from.y - p.y) / (from.y - to.y), 0., 1.), x = mix(from.x, to.x, u) + .12 * sin(u * 3.14) * sin(t * .6 + i);
+    c = over(c, flat_(mix(c2, vec3(1.), .4), smoothstep(.0035, .001, abs(p.x - x)) * .4 * step(p.y, from.y)));
+    if (dot(q, q) > 5.) continue;
+    float d = abs(q.x) * .92 + abs(q.y) - .68;
+    vec3 a = i < 3. ? vec3(.95, .25, .28) : i < 5. ? vec3(1., .72, .18) : mix(c1, c2, r), b = i < 4. ? vec3(1., .93, .8) : mix(c2, vec3(1.), .3);
+    vec3 k = mix(a, b, step(.0, q.x * q.y)) * (.8 + .25 * dot(normalize(q + .01), lit));
+    float tail = max(abs(q.x) - (-q.y - .62) * .9, max(q.y + .62, -q.y - .92));
+    c = over(c, flat_(a * .85, on(tail)));
+    c = over(c, flat_(mix(k, k * .5, on(min(abs(q.x), abs(q.y + .1 - q.x * q.x * .4)) - .014)), on(d)));
+  }
+  return c;
+}`,
+  candles: `
+vec4 prop(vec2 p) {
+  vec4 c = vec4(0.);
+  for (float i = 0.; i < 13.; i++) {
+    float r = h1(i), k = abs(i - 6.) / 6., x = (i - 6.) * .145 + (r - .5) * .06, y = .05 * k + .02 * r, tall = .06 + .13 * h1(i + 4.) * (1. - .4 * k);
+    vec2 q = p - vec2(x, y);
+    float live = smoothstep(0., .5, age - k * .9 - r * .3);
+    vec3 wax = mix(mix(vec3(.9, .82, .7), c2, .35) * .55, vec3(1., .86, .62), smoothstep(0., tall, q.y));
+    c = over(c, flat_(wax * (.7 + .3 * smoothstep(-.03, .03, q.x * lit.x)), on(max(abs(q.x) - .027, max(-q.y, q.y - tall)))));
+    vec2 f = q - vec2(.006 * sin(t * 7. + i * 3.) * live, tall + .035);
+    float fl = length(f * vec2(2.3, 1. + .5 * step(0., f.y))) - .026 * live;
+    c = over(c, flat_(mix(vec3(1., .62, .2), vec3(1., .97, .8), smoothstep(.02, -.02, fl)), on(fl) * live));
+    c += light(vec3(1., .55, .2), exp(-length(f) * 9.) * .32 * live * (.92 + .08 * sin(t * 11. + i * 5.)));
+  }
+  return c + light(vec3(1., .5, .2), exp(-length(p * vec2(.8, 2.2)) * 2.6) * .22);
 }`,
   train: `
 vec4 prop(vec2 p) {

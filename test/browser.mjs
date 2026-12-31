@@ -78,7 +78,7 @@ const colours = async (page, sel = ".wp-canvas") => {
   }, png);
 };
 
-const ALL = ["blocks", "tower", "tunnel", "doodle", "cutout", "rain", "neon", "laser", "torn", "petals", "pixel", "story", "stardust", "comic"];
+const ALL = ["blocks", "tower", "tunnel", "doodle", "cutout", "rain", "neon", "laser", "torn", "petals", "pixel", "story", "stardust", "comic", "portrait"];
 const frames = (key, styles, sizes, o = {}) => group(`draws without graphics errors: ${key}, ${styles.join(" ")}`, async (page) => {
   await page.goto(`${base}?fresh&paused&song=${key}`);
   await page.addScriptTag({ content: bench });
@@ -184,7 +184,7 @@ const flashes = (styles) => group(`flashes stay within three a second: ${styles.
     const plan = { note: "x", scenes: jumps.map(([place, show], i) => ({ first_line: i + 1, place, show, lost: false })), sections: [{ first_line: 1, style: "blocks", energy: 5, is_hook: false }], moments: ["dollar", "avenue", "crown", "tower", "comets", "burn", "hands", "speakers"].map((word, i) => ({ line: i + 1, word, act: "slam", color: i % 2 ? "gold" : "blue" })) };
     for (const style of list) {
       for (const steady of [false, true]) {
-        const b = await window.bench("comet", style, 240, 150, { intensity: "wild", steady, plan });
+        const b = await window.bench("comet", style, 240, 150, { intensity: "wild", steady, plan, grade: "acid" });
         const small = document.createElement("canvas");
         small.width = 12;
         small.height = 8;
@@ -304,7 +304,7 @@ const directorGroups = () => [
     const titles = () => asked.map((a) => a.song.match(/Title: (.*)/)[1]);
     assert.deepEqual(titles(), ["Paper Comets"]);
     await page.evaluate(() => fake.seek(70));
-    await page.waitForFunction(() => localStorage.getItem("wordplay:scripts")?.split("sections").length === 3);
+    await page.waitForFunction(() => localStorage.getItem("wordplay:scenes")?.split("sections").length === 3);
     assert.deepEqual(titles(), ["Paper Comets", "Slow Tide (Demo)"]);
   }),
   lightly("AI director: retired models are skipped, and the one that works is remembered", async (page) => {
@@ -314,7 +314,7 @@ const directorGroups = () => [
     await idea(page, /teenage bravado/);
     assert.deepEqual(asked.map((a) => a.model), ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"]);
     await page.evaluate(() => fake.load("lemon"));
-    await page.waitForFunction(() => localStorage.getItem("wordplay:scripts")?.split("sections").length === 3);
+    await page.waitForFunction(() => localStorage.getItem("wordplay:scenes")?.split("sections").length === 3);
     assert.equal(asked[2].model, "gemini-flash-lite-latest");
   }, { expect: /404/ }),
   lightly("AI director: an answer rejected over one bad value is still used", async (page) => {
@@ -331,7 +331,7 @@ const directorGroups = () => [
     await page.goto(`${base}?song=comet`);
     await idea(page, /teenage bravado/);
     await page.evaluate(() => fake.load("lemon"));
-    await page.waitForFunction(() => localStorage.getItem("wordplay:scripts")?.split("sections").length === 3);
+    await page.waitForFunction(() => localStorage.getItem("wordplay:scenes")?.split("sections").length === 3);
     assert.deepEqual(asked.map((a) => a.model), ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash-lite"]);
   }, { expect: /503/ }),
   lightly("AI director: a model that cannot keep the strict format gets one looser try", async (page) => {
@@ -452,7 +452,7 @@ await Promise.all([
     await page.click(button);
     await ready(page);
     await press(page, "[data-do=menu]");
-    assert.equal(await page.locator("[data-style]").count(), 15);
+    assert.equal(await page.locator("[data-style]").count(), 16);
     await press(page, "[data-style=tower]");
     assert.equal(await page.textContent(".wp-name"), "Word tower");
     assert.equal(await page.locator(".wp-menu.open").count(), 1, "stays open to try more");
@@ -529,6 +529,22 @@ await Promise.all([
       return { moved: (await at("doodle", 9 + bar, bar)) === (await at("doodle", 9, 0)), still: (await at("doodle", 9, 0.5)) !== (await at("doodle", 9, 0)) };
     });
     assert.deepEqual(same, { moved: true, still: true });
+  }),
+  group("artist: the picture comes from Spotify once, and the menu says what the song was taken for", async (page) => {
+    let asked = 0;
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    await page.route("https://i.scdn.co/**", (r) => (asked++, r.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: png })));
+    await page.goto(`${base}?fresh&picture&t=9`);
+    await page.click(button);
+    await ready(page);
+    await press(page, "[data-do=menu]");
+    assert.match(await page.textContent(".wp-info"), /Treated as trap, from the genre\./);
+    await page.locator("[data-style=portrait]").click();
+    await page.waitForTimeout(400);
+    assert.equal(await page.textContent(".wp-name"), "Spotlight");
+    assert.equal(asked, 1);
+    assert.match(await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith("wordplay:artist:"))?.[1] ?? ""), /i\.scdn\.co\/image\/ab67/);
+    assert.equal(await page.evaluate(() => performance.getEntriesByType("resource").filter((x) => /elsewhere/.test(x.name)).length), 0, "only pictures from Spotify's own addresses are loaded");
   }),
   group("full screen shows controls that work", async (page) => {
     await page.goto(`${base}?fresh&t=9`);

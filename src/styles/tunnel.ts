@@ -1,5 +1,5 @@
 import { lch } from "../engine/color.ts";
-import { Xf, clamp, outBack, outExpo, prog, rand, smooth, wobble } from "../engine/math.ts";
+import { Xf, clamp, outExpo, prog, rand, smooth, wobble } from "../engine/math.ts";
 import type { Scene, Word } from "../engine/types.ts";
 import { type Style, acted, show, warmWords, wide } from "./common.ts";
 
@@ -83,15 +83,6 @@ export const tunnel: Style = {
         each: near ? acted(f, w) : undefined,
         shadow: { color: lch(0.2, 0.09, pal.h1, 0.35), dx: 0, dy: -0.1, soft: 1, grow: 0.3 },
       });
-      if (w.icon && u < 0.5 && u > -0.5) {
-        const pop = outBack(prog(t, w.start + 0.06, 0.3));
-        const width = r.ratio(text, "wide") * cap;
-        const size = cap * 0.95;
-        if (pop > 0) {
-          const x = Math.min(width / 2 + size * 0.7, half - size * 0.6);
-          r.icon(w.icon, at.t(x, cap * 0.62).rz(-0.2).s(pop), size, { color: lch(0.97, 0.03, pal.h1 + 40), alpha: alpha * 0.95, by: by * 0.4 });
-        }
-      }
     }
   },
 };

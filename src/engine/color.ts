@@ -60,10 +60,14 @@ export interface Palette {
   /** Main and second hue of the cover, in degrees. */
   h1: number;
   h2: number;
+  /** A third colour, for skies and horizons. */
+  h3?: number;
   /** 0..1: how colourful the cover is. */
   vivid: number;
   /** Average lightness of the cover. */
   light: number;
+  /** The cover is black and white, or close to it. */
+  mono?: boolean;
 }
 
 export function paletteFromPixels(px: Uint8ClampedArray, seed: number): Palette {
@@ -91,7 +95,8 @@ export function paletteFromPixels(px: Uint8ClampedArray, seed: number): Palette 
   }
   const soft = Array.from(bins, (v, i) => v + 0.6 * (bins[(i + 1) % 36]! + bins[(i + 35) % 36]!));
   const total = bins.reduce((a, b) => a + b, 0);
-  if (!n || total / n < 0.0004) return fallbackPalette(seed, n ? sumL / n : 0.4, 0.25);
+  // A black and white cover gets a hue to lean on, but almost no colour.
+  if (!n || total / n < 0.0004) return { ...fallbackPalette(seed, n ? sumL / n : 0.4, 0.16), mono: n > 0 };
   const i1 = soft.indexOf(Math.max(...soft));
   const h1 = i1 * 10 + 5;
   const far = soft.map((v, i) => {
@@ -99,14 +104,20 @@ export function paletteFromPixels(px: Uint8ClampedArray, seed: number): Palette 
     return d >= 45 ? v : 0;
   });
   const top2 = Math.max(...far);
-  const h2 = top2 > soft[i1]! * 0.06 ? far.indexOf(top2) * 10 + 5 : (h1 + (rand(seed, 7) < 0.5 ? 150 : 210)) % 360;
-  return { h1, h2, vivid: clamp((sumC / n) * 9, 0.35, 1), light: sumL / n };
+  // One-colour covers stay in their family instead of borrowing a colour that is not there.
+  const own = top2 > soft[i1]! * 0.05;
+  const h2 = own ? far.indexOf(top2) * 10 + 5 : (h1 + (rand(seed, 7) < 0.5 ? 34 : 326)) % 360;
+  const apart = (a: number, b: number) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+  const rest = soft.map((v, i) => (apart(i * 10 + 5, h1) >= 25 && apart(i * 10 + 5, h2) >= 25 ? v : 0));
+  const top3 = Math.max(...rest);
+  const h3 = top3 > soft[i1]! * 0.03 ? rest.indexOf(top3) * 10 + 5 : toward(h1, h2, own ? 0.5 : -1);
+  return { h1, h2, h3, vivid: clamp((sumC / n) * 9, 0.3, 1), light: sumL / n };
 }
 
 /** Used when there is no cover, or it is black and white. */
 export function fallbackPalette(seed: number, light = 0.4, vivid = 0.8): Palette {
   const h1 = Math.floor(rand(seed, 3) * 360);
-  return { h1, h2: (h1 + 130 + rand(seed, 4) * 100) % 360, vivid, light };
+  return { h1, h2: (h1 + 130 + rand(seed, 4) * 100) % 360, h3: (h1 + 40) % 360, vivid, light };
 }
 /** The hue `k` of the way from one to another, the short way round. */
 export const toward = (from: number, to: number, k: number) => (((turn(from, to, k) % 360) + 360) % 360);
@@ -115,6 +126,14 @@ const turn = (from: number, to: number, k: number) => from + ((((to - from) % 36
 export function steer(p: Palette, hue: number, k: number, second = hue + 150): Palette {
   if (k <= 0) return p;
   const wrap = (h: number) => ((h % 360) + 360) % 360;
-  return { ...p, h1: wrap(turn(p.h1, hue, k)), h2: wrap(turn(p.h2, second, k)), vivid: p.vivid + (Math.max(p.vivid, 0.85) - p.vivid) * k };
+  return { ...p, h1: wrap(turn(p.h1, hue, k)), h2: wrap(turn(p.h2, second, k)), h3: wrap(turn(p.h3 ?? p.h1, hue + 30, k)), vivid: p.vivid + (Math.max(p.vivid, 0.85) - p.vivid) * k };
 }
 export const paletteFor = (id: string) => fallbackPalette(hash(id));
+
+/** The same three colours in other roles, so a chorus is not lit like its verse and a bridge like neither. */
+export function recast(p: Palette, role: number): Palette {
+  const h3 = p.h3 ?? toward(p.h1, p.h2, 0.5);
+  if (role === 1) return { ...p, h1: p.h2, h2: p.h1, h3 };
+  if (role === 2) return { ...p, h1: h3, h2: p.h2, h3: p.h1 };
+  return p;
+}

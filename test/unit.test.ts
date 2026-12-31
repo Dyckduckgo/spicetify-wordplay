@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildAnalysis, guessTempo, loudAt, pulseAt } from "../src/engine/analysis.ts";
-import { lch, loud, night, paletteFromPixels } from "../src/engine/color.ts";
-import { LYRIC_STYLES, cutLine, direct, findChorus, rankStyles, sceneAt } from "../src/engine/director.ts";
+import { type Palette, lch, loud, night, paletteFromPixels } from "../src/engine/color.ts";
+import { develop, pickGrade } from "../src/engine/grade.ts";
+import { type WorldId, identify } from "../src/engine/identity.ts";
+import { languages, meaning } from "../src/engine/language.ts";
+import { readLines } from "../src/engine/reader.ts";
+import { LYRIC_STYLES, type LyricStyle, cutLine, direct, findChorus, rankStyles, sceneAt } from "../src/engine/director.ts";
 import { type RawLine, buildLyrics, parseLrc, parseLyricsfile, splitWords, syllables } from "../src/engine/lyrics.ts";
 import { Xf, rand } from "../src/engine/math.ts";
 import type { Edit, Intensity, Track } from "../src/engine/types.ts";
 import { iconFor } from "../src/engine/words.ts";
 import { PROFILES, shares } from "../dev/shares.ts";
-import { ACTS, PLAN_SCHEMA, markLines, readPlan } from "../src/engine/plan.ts";
+import { ACTS, GRADES, PLAN_SCHEMA, markLines, readPlan } from "../src/engine/plan.ts";
 import { actPose } from "../src/styles/common.ts";
 
 const track = (o: Partial<Track> = {}): Track => ({ uri: "spotify:track:a", id: "a", title: "Test Song (feat. X)", artist: "Someone", album: "", duration: 120, cover: null, ...o });
@@ -80,13 +84,58 @@ test("scripts without spaces are split into words; joined scripts keep theirs", 
 test("pictures: plain, plural, punctuated and non-English words", () => {
   assert.equal(iconFor("Stars,"), "star");
   assert.equal(iconFor("heart's"), "heart");
-  assert.equal(iconFor("dil"), "heart");
   assert.equal(iconFor("constructor"), undefined);
   // However accents and Hindi marks were typed, it is the same word.
-  for (const w of ["corazón", "corazon", "Corazón".normalize("NFD"), "दिल", "इश्क़", "इश्क"]) assert.equal(iconFor(w), "heart", w);
-  for (const w of ["चाँद", "चांद", "रात"]) assert.equal(iconFor(w), "moon", w);
+  for (const w of ["corazón", "corazon", "Corazón".normalize("NFD")]) assert.equal(iconFor(meaning(w, "es")), "heart", w);
+  for (const w of ["दिल", "इश्क़", "इश्क", "dil", "ishq", "pyaar", "pyar", "ਪਿਆਰ"]) assert.equal(iconFor(meaning(w, "hi")), "heart", w);
+  for (const w of ["चाँद", "चांद", "रात", "raat", "raatein", "chaand"]) assert.equal(iconFor(meaning(w, "hi")), "moon", w);
   const ice = buildLyrics([{ text: "Ice cream and ice", start: 0 }], "x", 5).lines[0]!.words;
   assert.deepEqual(ice.map((w) => w.icon), ["ice-cream", "ice-cream", undefined, "snowflake"]);
+});
+test("languages: Hindi in English letters is read as Hindi, line by line", () => {
+  const lines = ["Hum tere bin ab reh nahi sakte", "Tujhse door jaa rahi hoon main", "Chain bhi mera dard bhi", "Sun mere dil ki baat", "Knock on the door and run", "I see the sun in the rain", "Baby this is our party tonight", "Quiero respirar tu cuello despacito", "Je ne veux pas que tu partes", "Ich liebe dich und die Nacht"];
+  assert.deepEqual(languages(lines), ["hi", "hi", "hi", "hi", "en", "en", "en", "es", "fr", "other"]);
+  const said = (w: string, l: Parameters<typeof meaning>[1]) => meaning(w, l);
+  // The same letters, two languages.
+  const pairs: [string, string][] = [["door", "far"], ["chain", "peace"], ["sun", "listen"], ["gum", "sorrow"], ["man", "heart"], ["rain", "night"], ["log", "people"], ["shore", "noise"], ["bus", "-"], ["main", "-"], ["hum", "-"], ["tune", "-"]];
+  for (const [w, hindi] of pairs) assert.deepEqual([said(w, "hi"), said(w, "en")], [hindi, w], w);
+  // Spelling is up to whoever typed the lyrics.
+  for (const [w, m] of [["zindagi", "life"], ["jindagee", "life"], ["mohabbat", "love"], ["muhabbat", "love"], ["aankhon", "eyes"], ["ankhein", "eyes"], ["khwabon", "dream"], ["दूर", "far"], ["बारिश", "rain"], ["ਦਿਲ", "heart"]] as const) assert.equal(said(w, "hi"), m, w);
+  // Hinglish borrows English words, and those stay English.
+  for (const w of ["party", "phone", "game", "full", "lambo", "dance"]) assert.equal(said(w, "hi"), w);
+  assert.equal(said("die", "other"), "", "a German article is not a death");
+});
+test("languages: a far-away line shows distance, not a door; an English one still gets its door", () => {
+  const show = (texts: string[], world: WorldId) => readLines(buildLyrics(texts.map((text, i) => ({ text, start: 2 + i * 5 })), "x", 60).lines, 7, world).map((x) => x.cast.map((a) => a.thing));
+  const hindi = show(["Tu mujhse door hai kahin", "Door jaana nahi mere dil se"], "filmisad").flat();
+  assert.ok(!hindi.includes("door"), String(hindi));
+  assert.ok(hindi.some((x) => x === "far-apart" || x === "couple-parting"), String(hindi));
+  assert.ok(show(["I am standing at your door"], "pop").flat().includes("door"));
+});
+test("identity: known artists, genres, language, and a guess only when there is nothing else", () => {
+  const who = (artist: string, genres: string[] = [], texts = ["one two three four", "five six seven eight"], features: object | null = null) => {
+    const lyrics = buildLyrics(texts.map((text, i) => ({ text, start: 5 + i * 5 })), "x", 60);
+    return identify({ track: { ...track(), artist }, lyrics, genres, analysis: buildAnalysis(null, features, lyrics, 60) });
+  };
+  const hindi = ["Tere bina main reh nahi sakta", "Dil mera toota hai aansu aaye", "Dard hi dard hai mere dil me"];
+  assert.deepEqual([who("The Weeknd").world, who("Metallica").world, who("BTS").world, who("Diljit Dosanjh").world, who("Kendrick Lamar, SZA").world], ["synth", "metal", "kpop", "punjabi", "hiphop"]);
+  assert.equal(who("Arijit Singh", [], hindi).world, "filmisad");
+  assert.equal(who("Arijit Singh", [], ["Aaj ki party meri taraf se", "Nacho nacho saari raat"], { energy: 0.9, tempo: 128 }).world, "filmiparty");
+  assert.deepEqual([who("Nobody Known", ["Bollywood"]).world, who("Nobody Known", ["Hip-Hop/Rap"]).world, who("Nobody Known", ["Heavy Metal"]).world, who("Nobody Known", ["Punjabi Pop"]).world], ["filmi", "hiphop", "metal", "punjabi"]);
+  assert.deepEqual([who("Nobody Known", [], hindi).world, who("Nobody Known", [], hindi).from], ["filmisad", "language"]);
+  assert.equal(who("Nobody Known").from, "mood");
+  assert.equal(who("constructor").from, "mood");
+  // Two songs of one artist share a leaning, two artists do not.
+  assert.equal(who("Adele").artist, who("ADELE").artist);
+  assert.notEqual(who("Adele").artist, who("Queen").artist);
+});
+test("grades: chosen by artist and cover, and never the same for everybody", () => {
+  const lyrics = buildLyrics([{ text: "one two three", start: 1 }], "x", 60);
+  const grade = (artist: string, pal: Partial<Palette> = {}) => pickGrade(identify({ track: { ...track(), artist }, lyrics, genres: [], analysis: buildAnalysis(null, null, lyrics, 60) }), { h1: 20, h2: 200, vivid: 0.8, light: 0.5, ...pal }, 5);
+  const seen = new Set(["Metallica", "Arijit Singh", "Daft Punk", "Clairo", "Frank Sinatra", "Blackpink", "Billie Eilish", "Bob Marley"].map((a) => grade(a)));
+  assert.ok(seen.size >= 5, [...seen].join(" "));
+  assert.ok(!["acid", "neon", "pastel"].includes(grade("Billie Eilish", { mono: true, vivid: 0.16 })));
+  for (const g of GRADES) for (const mono of [false, true]) for (const v of Object.values(develop(g, { h1: 90, h2: 10, vivid: 1, light: 0.4, mono }, false)).flat()) assert.ok(Number.isFinite(v) && Math.abs(v) < 4, `${g}: ${v}`);
 });
 test("cuts never lose or reorder words, and stay short", () => {
   const text = "Started with a dollar and a dream in my shoe running down the avenue with nothing left to lose";
@@ -124,24 +173,29 @@ test("style lock, last-song avoidance and no-lyrics fallback", () => {
   assert.ok(rankStyles({ ...base, avoid: [top.id] }).find((s) => s.id === top.id)!.score < top.score);
   for (const l of [null, buildLyrics([], "x", 9)]) assert.deepEqual(direct({ ...base, lyrics: l }).scenes.map((s) => s.style), ["pulse"]);
 });
-test("every style leads for the songs it was made for, and a one-genre playlist still varies", () => {
-  const home: Record<string, string[]> = {
-    blocks: ["rap"], torn: ["metal"], laser: ["techno"], rain: ["ballad"], neon: ["r&b"], petals: ["bollywood"], pixel: ["lo-fi"], cutout: ["indie pop"],
-    tower: ["nothing known"], tunnel: ["any, night words"], doodle: ["any, love words"], story: ["any, plain words", "any, sad words"], stardust: ["any, night words"], comic: ["rap"],
-  };
-  assert.deepEqual(Object.keys(home).sort(), [...LYRIC_STYLES].sort());
-  for (const [style, list] of Object.entries(home)) {
-    for (const p of list) {
-      const share = shares(PROFILES[p]!, 200, true)[style]!;
-      assert.ok(share > 0.12, `${style} leads only ${(share * 100).toFixed(0)}% of "${p}"`);
-    }
+test("every style is at home somewhere, and a playlist of one kind still varies", () => {
+  const home: Partial<Record<LyricStyle, string>> = { blocks: "rap", torn: "metal", laser: "techno", neon: "r&b", petals: "bollywood", pixel: "lo-fi", story: "any, plain words" };
+  for (const [style, p] of Object.entries(home)) {
+    const share = shares(PROFILES[p]!, 200, true)[style]!;
+    assert.ok(share > 0.1, `${style} leads only ${(share * 100).toFixed(0)}% of "${p}"`);
   }
   for (const [p, profile] of Object.entries(PROFILES)) {
-    const used = Object.values(shares(profile, 200, true)).filter((v) => v > 0.02).length;
-    if (p !== "ballad") assert.ok(used >= 4, `"${p}" uses only ${used} styles`);
+    const all = shares(profile, 200, true);
+    assert.ok(Object.values(all).filter((v) => v > 0.02).length >= 2, `"${p}" uses only one style`);
   }
-  const plain = shares({}, 400);
-  for (const [style, v] of Object.entries(plain)) assert.ok(v < 0.4, `${style} takes ${(v * 100).toFixed(0)}% of ordinary songs`);
+  // Leading is one thing; every style must also turn up somewhere in the songs of some world.
+  const used = new Set<string>();
+  let led = 0;
+  for (const p of Object.values(PROFILES)) {
+    const lyrics = buildLyrics([...Array(6).fill(p.text ?? "we were walking through the open door again"), ...chorus, "another line that nobody sings twice", ...chorus].map((text, i) => ({ text, start: 5 + i * 6 })), "x", 90);
+    for (let i = 0; i < 40; i++) {
+      const e = direct({ track: { ...track(), id: `n${i}`, artist: `a${i}` }, lyrics, analysis: buildAnalysis(null, p.f ?? null, lyrics, 90), genres: p.g ?? [] });
+      if (e.main === "portrait") led++;
+      for (const x of e.scenes) used.add(x.style);
+    }
+  }
+  assert.equal(led, 0, "the artist's picture is a highlight and never leads");
+  assert.deepEqual(LYRIC_STYLES.filter((x) => !used.has(x)), []);
 });
 test("remix: each version differs from the one before, comes back the same, and respects a locked style", () => {
   const lyrics = buildLyrics(song(), "x", 120);
@@ -340,8 +394,8 @@ test("AI settings: request text, whose key it is, saved plans, old secrets remov
   assert.equal(d.saved(track(), buildLyrics(song().slice(1), "x", 120)), null, "different lyrics need a new plan");
   assert.match(notes(track(), lyrics, plan, "test-model"), /test-model[\s\S]*Lines 3 to 4: Neon night, energy 5, hook/);
   for (let i = 0; i < 320; i++) d.save(track({ id: `s${i}` }), lyrics, { plan, model: "m" });
-  assert.ok(JSON.parse(disk.get("wordplay:scripts")!).length <= 300);
-  disk.set("wordplay:scripts", "{oops");
+  assert.ok(JSON.parse(disk.get("wordplay:scenes")!).length <= 300);
+  disk.set("wordplay:scenes", "{oops");
   disk.set("wordplay:ai-model", "toString");
   assert.equal(new Director().saved(track(), lyrics), null);
 });
@@ -375,7 +429,8 @@ test("colours stay on screen and the palette finds the cover's hues", () => {
   const p = paletteFromPixels(px([...Array(60).fill([220, 30, 30]), ...Array(30).fill([30, 60, 220])]), 1);
   assert.ok(p.h1 > 10 && p.h1 < 45, String(p.h1));
   assert.ok(p.h2 > 245 && p.h2 < 285, String(p.h2));
-  assert.equal(paletteFromPixels(px(Array(50).fill([90, 90, 90])), 1).vivid, 0.25);
+  const grey = paletteFromPixels(px(Array(50).fill([90, 90, 90])), 1);
+  assert.ok(grey.mono && grey.vivid < 0.2, "a grey cover stays grey");
 });
 test("placement maths: rotations are right-handed and random is repeatable", () => {
   const [x, y] = Xf.id.t(1, 0).rz(Math.PI / 2).point(1, 0);

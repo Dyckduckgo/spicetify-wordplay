@@ -1,7 +1,9 @@
 import { prog, smooth } from "./math.ts";
 import { STYLES } from "../styles/index.ts";
 import { loudAt, pulseAt } from "./analysis.ts";
-import { type Palette, lch, steer } from "./color.ts";
+import { type Palette, lch, recast, steer } from "./color.ts";
+import { develop, pickGrade, songPalette } from "./grade.ts";
+import type { Grade } from "./identity.ts";
 import { GLOW, Post, cutFor } from "./post.ts";
 import { BRIGHT } from "./places.ts";
 import { sceneAt } from "./director.ts";
@@ -19,6 +21,10 @@ export interface Show {
   steady: boolean;
   /** Seconds to hold the lyrics back (or, below zero, bring them forward). */
   delay: number;
+  /** The AI director's choice of grade. */
+  grade?: Grade;
+  /** The palette was chosen on purpose, so the artist's usual colour must not bend it. */
+  chosen?: boolean;
 }
 export interface Clock {
   /** Song position in seconds. */
@@ -107,13 +113,30 @@ export class Stage {
     });
   }
 
+  private grade: Grade = "clean";
+  private pal: Palette | null = null;
   play(show: Show) {
     this.show = show;
+    const { identity, seed } = show.edit;
+    this.pal = show.chosen ? show.palette : songPalette(show.palette, identity);
+    this.grade = show.grade ?? pickGrade(identity, this.pal, seed);
+    this.wake();
+  }
+  private photo: { img: TexImageSource; wide: number } | null = null;
+  private hang() {
+    const { photo, cover, r } = this;
+    r?.setPhoto(photo?.img ?? cover, photo?.wide ?? 1);
+  }
+  /** The artist's picture, or null to use the cover in its place. */
+  setPhoto(img: HTMLImageElement | null) {
+    this.photo = img && img.naturalHeight ? { img, wide: img.naturalWidth / img.naturalHeight } : null;
+    this.hang();
     this.wake();
   }
   setCover(img: TexImageSource | null) {
     this.cover = img;
     this.r?.setCover(img);
+    if (!this.photo) this.hang();
     this.wake();
   }
 
@@ -171,8 +194,10 @@ export class Stage {
       if (this.canvas.isConnected === false) return;
       this.r = new Renderer(this.canvas);
       this.r.setCover(this.cover);
+      this.hang();
     }
     const r = this.r;
+    const pal = this.pal ?? s.palette;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const k = Math.min(dpr, Math.sqrt(MAX_PIXELS / (box.width * box.height))) * this.quality;
     r.resize(Math.max(2, Math.round(box.width * k)), Math.max(2, Math.round(box.height * k)));
@@ -197,7 +222,8 @@ export class Stage {
         song: t,
         edit: s.edit,
         track: s.track,
-        pal: tint(s.palette, sc, when, s.steady),
+        pal: tint(recast(pal, sc.role ?? 0), sc, when, s.steady),
+        insist: develop(this.grade, pal, false).insist,
         analysis: s.analysis,
         motion: base * (sc.energy === undefined ? 1 : 0.6 + 0.7 * sc.energy),
         steady: s.steady,
@@ -209,8 +235,11 @@ export class Stage {
     // The scene being left is held at its last moment, with its words still up.
     if (p < 1) post.scene(0, () => paint(last!, Math.min(at, scene.start - 0.02)));
     post.scene(1, () => paint(scene, at));
-    const accent = lch(0.86, 0.13, s.palette.h2);
-    post.present({ cut, p, seed: scene.seed, t, edge: accent, bloom: GLOW[scene.style] * (scene.style === "story" && BRIGHT.has(scene.shots[0]?.tableau?.place ?? "night") ? 0.22 : 1), hit: s.steady ? 0 : hitAt(scene, at) * Math.min(1.5, base) });
+    const accent = lch(0.86, 0.13, pal.h2);
+    const paper = scene.style === "comic" || scene.style === "cutout" || scene.style === "doodle" || scene.style === "pixel";
+    const look = develop(this.grade, tint(recast(pal, scene.role ?? 0), scene, at, s.steady), paper);
+    const sunny = !pal.mono && scene.style === "story" && BRIGHT.has(scene.shots[0]?.tableau?.place ?? "night");
+    post.present({ cut, p, seed: scene.seed, t: at, edge: accent, bloom: GLOW[scene.style] * (scene.style === "story" && BRIGHT.has(scene.shots[0]?.tableau?.place ?? "night") ? 0.22 : 1), hit: s.steady ? 0 : hitAt(scene, at) * Math.min(1.5, base), look: sunny ? { ...look, tone: look.tone * 0.5, sat: Math.max(look.sat, 0.95) } : look });
     this.warm(r, s.edit, at);
   }
 
@@ -221,7 +250,7 @@ export class Stage {
       if (scene.end < t || scene.start > t + 5) continue;
       for (const shot of scene.shots) {
         if (shot.end < t || shot.start > t + 5) continue;
-        for (const _ of STYLES[scene.style].warm(r, shot)) if (performance.now() > stop) return;
+        for (const _ of STYLES[scene.style].warm(r, shot, edit)) if (performance.now() > stop) return;
       }
     }
   }

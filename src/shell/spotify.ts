@@ -26,6 +26,7 @@ export function toTrack(item: any): Track | null {
     id: /^spotify:track:/.test(track.uri) ? track.uri.split(":").pop()! : track.uri,
     title: m.title || track.name || "",
     artist: m.artist_name || track.artists?.[0]?.name || "",
+    singers: [m.artist_name, ...[1, 2, 3, 4].map((i) => m[`artist_name:${i}`]), ...(Array.isArray(track.artists) ? track.artists.map((a: any) => a?.name) : [])].filter((x, i, all) => typeof x === "string" && x && all.indexOf(x) === i).join(", ") || undefined,
     album: m.album_title || track.album?.name || "",
     duration: Number.isFinite(ms) && ms > 0 ? ms / 1000 : 0,
     cover: image(m.image_xlarge_url) ?? image(m.image_large_url) ?? image(images.at(-1)?.url) ?? image(m.image_url),

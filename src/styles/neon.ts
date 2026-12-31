@@ -1,6 +1,6 @@
 import { type RGBA, fade, lch, night } from "../engine/color.ts";
 import type { FontId } from "../engine/glyphs.ts";
-import { TAU, Xf, clamp, outBack, prog, rand, range, smooth, wobble } from "../engine/math.ts";
+import { TAU, Xf, prog, rand, smooth, wobble } from "../engine/math.ts";
 import type { Shot, Word } from "../engine/types.ts";
 import { type Frame, type Style, acted, live, rows, show, warmWords, wide } from "./common.ts";
 
@@ -84,8 +84,7 @@ function sign(f: Frame, s: Shot, out: number, mirror: boolean) {
   });
 
   // A tube frame bends around the sign once the phrase is under way.
-  const pic = s.words.find((w) => w.icon);
-  if (rand(s.seed, 2) < 0.6 || pic) {
+  if (rand(s.seed, 2) < 0.75) {
     const p = smooth(prog(t, s.start + 0.1, 0.9)) * (1 - gone);
     const w = Math.min(half * 0.95, widest / 2 + 0.17);
     const h = tall / 2 + 0.06;
@@ -97,18 +96,6 @@ function sign(f: Frame, s: Shot, out: number, mirror: boolean) {
     r.stroke(pts, at, 0.034, fade(col, 0.5), 0, p);
     r.additive(false);
     if (!mirror) r.stroke(pts, at, 0.012, lch(0.96, 0.05, pal.h2), 0, p);
-    if (pic) {
-      const on = glow(f, pic, 77, out);
-      const size = 0.24;
-      const spot = at.t(w * (rand(s.seed, 4) < 0.5 ? -0.8 : 0.8), h).rz(range(s.seed, 6, -0.15, 0.15)).s(outBack(clamp(on * 1.2)));
-      if (on > 0) {
-        r.additive(true);
-        ball(f, spot, size * 1.1, lch(0.6, 0.2, 60, 0.2 * on * alpha));
-        r.icon(pic.icon!, spot, size, { color: lch(0.72, 0.18, 60), ring: 0.14, soft: 0.14, alpha: on * alpha });
-        r.additive(false);
-        if (!mirror) r.icon(pic.icon!, spot, size, { color: lch(0.96, 0.06, 70), ring: 0.05, alpha: on });
-      }
-    }
   }
 }
 

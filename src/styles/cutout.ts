@@ -1,8 +1,8 @@
-import type { IconName } from "../generated/icons.ts";
 import { type RGBA, type Palette, lch, loud, luma } from "../engine/color.ts";
 import { Xf, clamp, inCubic, lerp, outBack, outCubic, outExpo, pick, prog, rand, range } from "../engine/math.ts";
 import type { Shot, Word } from "../engine/types.ts";
 import { acted, type Frame, type Style, letterAt, live, row, rows, show, splits, warmWords, wide } from "./common.ts";
+import { figure, figureOf, flat } from "./figure.ts";
 
 interface Paint {
   ink: RGBA;
@@ -62,7 +62,6 @@ function shot(f: Frame, s: Shot, age: number, out: number, c: Paint) {
   const tick = Math.floor(t * 9);
   const jig = (i: number, amt: number) => range(s.seed + tick * 13, i, -amt, amt);
   const inkOn = c.ink;
-  const icon = s.words.filter((w) => w.icon).sort((a, b) => b.weight - a.weight)[0];
   const leaveWipe = inCubic(clamp(out * 1.3));
 
   if (kind === "band" || kind === "full") {
@@ -90,7 +89,7 @@ function shot(f: Frame, s: Shot, age: number, out: number, c: Paint) {
       }
       y -= (q.cap * fit) / 2 + gap;
     }
-    if (icon) sticker(f, icon, icon.icon!, [half * 0.74 * (rand(s.seed, 4) < 0.5 ? -1 : 1), flip * 0.68], 0.36, c, out, jig);
+    if (!full) paperMan(f, s, [half * 0.72 * (rand(s.seed, 4) < 0.5 ? -1 : 1), flip * 0.42], 0.95, c, out, jig);
   } else if (kind === "arc") {
     const words = s.words;
     const text = words.map((w) => show(w)).join(" ");
@@ -117,8 +116,7 @@ function shot(f: Frame, s: Shot, age: number, out: number, c: Paint) {
     const spots: [number, number, number][] = [[-half * 0.66, 0.66, 0.5], [half * 0.64, -0.64, 0.66], [-half * 0.72, -0.66, 0.36]];
     spots.forEach(([px, py, size], i) => {
       const p = outBack(prog(age, 0.05 + i * 0.07, 0.35));
-      const name: IconName = i === 0 && icon ? icon.icon! : "asterisk";
-      r.icon(name, Xf.id.t(px, py - inCubic(out) * 2.4).rz(name === "asterisk" ? tick * 0.09 * (i % 2 ? 1 : -1) : jig(i, 0.06)).s(p), size, { color: inkOn });
+      r.icon("asterisk", Xf.id.t(px, py - inCubic(out) * 2.4).rz(tick * 0.09 * (i % 2 ? 1 : -1)).s(p), size, { color: inkOn });
     });
   } else if (kind === "wave") {
     const words = s.words;
@@ -135,10 +133,7 @@ function shot(f: Frame, s: Shot, age: number, out: number, c: Paint) {
       });
       g += splitGlyphs(it.text).length;
     }
-    if (icon) {
-      sticker(f, icon, icon.icon!, [half * 0.72 * (up ? -1 : 1), 0.6], 0.42, c, out, jig);
-      sticker(f, icon, icon.icon!, [-half * 0.76 * (up ? -1 : 1), -0.64], 0.26, c, out, jig);
-    }
+    paperMan(f, s, [half * 0.76 * (up ? -1 : 1), 0.3], 0.9, c, out, jig);
   } else {
     // Letters pinned across the page and joined with string.
     const list = s.words.flatMap((w) => splitGlyphs(show(w)).map((ch, i, all) => ({ ch, w, at: letterAt(w, i, all.length) })));
@@ -190,11 +185,10 @@ function letters(
   });
 }
 
-function sticker(f: Frame, w: Word, name: IconName, at: [number, number], size: number, c: Paint, out: number, jig: (i: number, a: number) => number) {
-  const p = prog(f.t, w.start, 0.28);
-  if (p <= 0) return;
+/** A figure cut from the same dark paper as the letters. */
+function paperMan(f: Frame, s: Shot, at: [number, number], size: number, c: Paint, out: number, jig: (i: number, a: number) => number) {
+  if (!figureOf(s)) return;
   const half = wide(f.r);
-  size *= Math.min(1, half / 1.1);
-  const x = clamp(at[0], -half + size * 0.62, half - size * 0.62);
-  f.r.icon(name, Xf.id.t(x, at[1] - inCubic(out) * 2.4).rz(jig(at[0] > 0 ? 3 : 5, 0.09) - 0.1).s(outBack(p, 2.6)), size, { color: c.ink });
+  size *= Math.min(1, half / 1.2);
+  figure(f, s, Xf.id.t(clamp(at[0], -half + size * 0.4, half - size * 0.4), at[1] - inCubic(out) * 2.4).rz(jig(3, 0.035)), size, size, flat(c.ink), { fps: 9 });
 }

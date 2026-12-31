@@ -1,5 +1,5 @@
 import { type RGBA, lch, mix } from "../engine/color.ts";
-import { TAU, Xf, clamp, lerp, outBack, outCubic, outExpo, prog, rand, range, smooth, wobble } from "../engine/math.ts";
+import { TAU, Xf, lerp, outCubic, prog, rand, range, smooth, wobble } from "../engine/math.ts";
 import type { Shot } from "../engine/types.ts";
 import { acted, type Frame, type Style, letterAt, live, row, rows, show, warmWords, wide } from "./common.ts";
 
@@ -107,13 +107,4 @@ function shot(f: Frame, s: Shot, out: number) {
       }
     }
   });
-  const pic = s.words.find((w) => w.icon);
-  if (pic && t > pic.start) {
-    const p = prog(t, pic.start, 0.6);
-    const y = (set.length / 2) * lead + 0.24;
-    r.icon(pic.icon!, Xf.id.t(0, Math.min(0.8, y) + leave * 0.15).ry((1 - outExpo(p)) * 3.4 + Math.sin(t) * 0.25).s(outBack(p)), 0.24, {
-      color: lch(0.78, 0.14, 75), top: lch(0.95, 0.07, 90), alpha: clamp(1 - leave),
-      depth: { amount: 0.12, near: lch(0.6, 0.13, 65), far: lch(0.45, 0.11, 50), dy: -0.2 },
-    });
-  }
 }

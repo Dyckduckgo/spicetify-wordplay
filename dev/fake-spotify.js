@@ -18,6 +18,18 @@
     lemon: cover((x) => { x.fillStyle = "#ffd84a"; x.fillRect(0, 0, 640, 640); blob(x, 320, 340, 190, "#ff7d55"); blob(x, 320, 340, 150, "#fff0b8"); x.fillStyle = "#1f8f5f"; x.fillRect(300, 80, 40, 120); blob(x, 380, 120, 50, "#1f8f5f"); }),
     mono: cover((x) => { x.fillStyle = "#111"; x.fillRect(0, 0, 640, 640); for (let i = 0; i < 12; i++) { x.strokeStyle = `rgba(255,255,255,${0.9 - i * 0.06})`; x.lineWidth = 6; x.strokeRect(60 + i * 22, 60 + i * 22, 520 - i * 44, 520 - i * 44); } }),
   };
+  /** A drawn singer who does not exist, standing in for the artist's picture. */
+  const photo = (() => {
+    const c = document.createElement("canvas"); c.width = c.height = 640; const x = c.getContext("2d");
+    const g = x.createLinearGradient(0, 0, 640, 640); g.addColorStop(0, "#8d9aa8"); g.addColorStop(1, "#2b3038"); x.fillStyle = g; x.fillRect(0, 0, 640, 640);
+    const oval = (cx, cy, rx, ry, col, rot = 0) => { x.fillStyle = col; x.beginPath(); x.ellipse(cx, cy, rx, ry, rot, 0, 7); x.fill(); };
+    oval(320, 235, 172, 190, "#17151a"); oval(320, 690, 270, 210, "#22252c"); x.fillStyle = "#b98d74"; x.fillRect(272, 380, 96, 120);
+    const f = x.createLinearGradient(210, 0, 430, 0); f.addColorStop(0, "#f0cdb4"); f.addColorStop(1, "#9a6f5a"); oval(320, 285, 112, 146, f);
+    oval(320, 142, 142, 82, "#17151a"); oval(212, 262, 34, 140, "#17151a"); oval(428, 262, 34, 140, "#17151a");
+    for (const s of [-1, 1]) { oval(320 + s * 46, 278, 24, 11, "#f4efe9"); oval(320 + s * 46, 278, 10, 10, "#2a1c16"); x.fillStyle = "#2a1c16"; x.fillRect(320 + s * 46 - 27, 247, 54, 9); }
+    oval(320, 330, 13, 20, "#a97b64"); oval(320, 374, 36, 12, "#a2453f");
+    return c.toDataURL("image/jpeg", 0.9);
+  })();
   /** Lines of [start beat, "words", beats per word]. */
   const timed = (bpm, rows, words = true) => {
     const b = 60000 / bpm;
@@ -45,7 +57,7 @@
   const ids = Object.fromEntries(Object.keys(songs).map((k, i) => [k, `Fake${i}`.padEnd(22, "0")]));
   const keyOf = (id) => Object.keys(ids).find((k) => ids[k] === id);
   const LENGTH = 95;
-  for (const s of Object.values(songs)) s.lines = timed(s.bpm, s.rows, !s.lineOnly);
+  for (const s of Object.values(songs)) { s.lines = timed(s.bpm, s.rows, !s.lineOnly); s.photo = photo; }
 
   const item = (k) => ({ uri: `spotify:track:${ids[k]}`, metadata: { title: songs[k].title, artist_name: songs[k].artist, album_title: "Bench", duration: String(LENGTH * 1000), image_xlarge_url: songs[k].cover, artist_uri: `spotify:artist:${ids[k]}` } });
   const names = Object.keys(songs);
@@ -84,7 +96,7 @@
       }
       if (url.includes("audio-features")) return wait({ tempo: s.bpm, ...s.features });
       if (url.includes("color-lyrics")) return wait(s.lines.length ? { lyrics: { syncType: "LINE_SYNCED", lines: s.lines.map((l) => ({ startTimeMs: String(l.start_ms), words: l.text })) } } : {});
-      if (url.includes("/artists/")) return wait({ genres: s.genres });
+      if (url.includes("/artists/")) return wait({ genres: s.genres, images: q.has("picture") ? [{ url: "https://i.scdn.co/image/ab67", width: 640, height: 640 }, { url: "https://elsewhere.example/x.jpg", width: 640 }] : [] });
       throw new Error(`unexpected ${url}`);
     } },
     Playbar: { Button: class {

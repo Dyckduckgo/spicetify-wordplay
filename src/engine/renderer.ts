@@ -1,4 +1,4 @@
-import type { IconName } from "../generated/icons.ts";
+import type { ICONS } from "../generated/icons.ts";
 import type { RGBA } from "./color.ts";
 import { ATLAS, type FontId, type Glyph, GlyphAtlas, REACH, type Run } from "./glyphs.ts";
 import { Xf } from "./math.ts";
@@ -99,6 +99,8 @@ export class Renderer {
   private readonly maskTex: WebGLTexture;
   private readonly maskFbo: WebGLFramebuffer;
   private maskSize = "";
+  private readonly photoTex: WebGLTexture;
+  private photoWide = 1;
   private view = Xf.id;
   hasCover = false;
   /** 0..1: how much brightness may jump on the beat. */
@@ -154,6 +156,7 @@ export class Renderer {
     this.coverTex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.coverTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([40, 40, 40, 255]));
+    this.photoTex = gl.createTexture()!;
     this.maskTex = gl.createTexture()!;
     this.maskFbo = gl.createFramebuffer()!;
     gl.activeTexture(gl.TEXTURE1);
@@ -162,6 +165,7 @@ export class Renderer {
     for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
     for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
     gl.activeTexture(gl.TEXTURE0);
+    this.setPhoto(null);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
@@ -228,6 +232,22 @@ export class Renderer {
       for (const s of parts) gl.deleteShader(s);
       return p;
     };
+  }
+
+  /** The artist's picture. Without one, the album cover stands in. */
+  setPhoto(img: TexImageSource | null, wide = 1) {
+    const gl = this.gl;
+    this.photoWide = wide;
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, this.photoTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    if (img) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([90, 90, 90, 255]));
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE0);
   }
 
   setCover(img: TexImageSource | null) {
@@ -320,13 +340,13 @@ export class Renderer {
     this.fullscreen();
   }
 
-  background(id: BackgroundId, c: [RGBA, RGBA, RGBA, RGBA], o: { t: number; beat: number; loud: number; seed: number; cam?: readonly [number, number, number]; lamp?: boolean; steady?: boolean; side?: number; sun?: number }) {
+  background(id: BackgroundId, c: [RGBA, RGBA, RGBA, RGBA], o: { t: number; beat: number; loud: number; seed: number; cam?: readonly [number, number, number]; lamp?: boolean; steady?: boolean; side?: number; sun?: number; kind?: number }) {
     this.flush();
     const gl = this.gl;
     let b = this.bgs.get(id);
     if (!b) {
       this.prepare(id);
-      b = this.locate(this.building.get(id)!(), ["t", "beat", "loud", "aspect", "seed", "hasCover", "c0", "c1", "c2", "c3", "cover", "mask", "cam", "lamp", "calm", "side", "sunx"]);
+      b = this.locate(this.building.get(id)!(), ["t", "beat", "loud", "aspect", "seed", "hasCover", "c0", "c1", "c2", "c3", "cover", "mask", "cam", "lamp", "calm", "side", "sunx", "photo", "photoWide", "kind"]);
       this.building.delete(id);
       this.bgs.set(id, b);
     }
@@ -347,6 +367,14 @@ export class Renderer {
     gl.uniform1f(b.u.calm!, o.steady ? 1 : 0);
     gl.uniform1f(b.u.side!, o.side ?? 1);
     gl.uniform1f(b.u.sunx!, o.sun ?? 0);
+    gl.uniform1f(b.u.kind!, o.kind ?? 0);
+    gl.uniform1f(b.u.photoWide!, this.photoWide);
+    gl.uniform1i(b.u.photo!, 5);
+    if (b.u.photo) {
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, this.photoTex);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.bgVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -491,7 +519,7 @@ export class Renderer {
   }
 
   /** Draws a picture centred on `xf`, `size` units tall. */
-  icon(name: IconName, xf: Xf, size: number, look: Omit<TextLook, "each" | "track" | "stretch">) {
+  icon(name: keyof typeof ICONS, xf: Xf, size: number, look: Omit<TextLook, "each" | "track" | "stretch">) {
     const g = this.glyphs.icon(name);
     const k = size / g.adv;
     const at = xf.t(-size / 2, -size / 2);

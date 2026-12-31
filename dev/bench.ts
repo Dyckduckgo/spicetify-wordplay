@@ -34,7 +34,8 @@ import { loadCover, pixels } from "../src/shell/sources.ts";
   const edit = direct({ track, lyrics, analysis, genres: s.genres, only, intensity: o.intensity, remix: o.remix, plan: o.plan ? readPlan(o.plan, lyrics.lines.length) : null });
   const stage = new Stage(box, { now: () => 0, playing: () => false });
   stage.setCover(img);
-  stage.play({ track, edit, analysis, palette, intensity: o.intensity ?? "normal", steady: !!o.steady, delay: o.delay ?? 0 });
+  if (s.photo) stage.setPhoto(await loadCover(s.photo));
+  stage.play({ track, edit, analysis, palette, intensity: o.intensity ?? "normal", steady: !!o.steady, delay: o.delay ?? 0, grade: o.grade });
   return {
     edit,
     draw: (t: number) => stage.draw(t),
